@@ -186,6 +186,9 @@ textarea{min-height:90px;resize:vertical}
   .cd.big{font-size:40px}
   .cal .day{min-height:62px;padding:3px}
   .ev{font-size:0;height:6px;padding:0;margin-top:2px}
-  .mobile-only{display:block!important}
+  .mobile-only{display:flex!important}
+  .exam-row{flex-wrap:wrap;gap:6px 12px}
+  .exam-row .grow{flex:1 1 150px}
+  .exam-row .cd{order:9;width:100%;margin:0;padding-left:106px}
 }
 .mobile-only{display:none}
