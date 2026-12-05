@@ -23,7 +23,9 @@ const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const EVENT_TYPES = { practical: 'Practicals', admit: 'Admit card release', preboard: 'Pre-board exam', result: 'Result day', custom: 'Custom' };
 
 /* ---------- State & persistence ---------- */
-const blank = () => ({ exams: [], subjects: [], events: [], prefs: { dailyHours: 6, revisionDays: 2 }, streak: { lastDay: null, count: 0 } });
+const blank = () => ({ exams: [], subjects: [], events: [], todos: {}, recurring: [], prefs: { dailyHours: 6, revisionDays: 2 }, streak: { lastDay: null, count: 0 } });
+const cleanTodo = t => ({ id: String(t.id), title: String(t.title).slice(0, 120), subject: String(t.subject || 'General'), kind: t.kind === 'check' ? 'check' : 'qty', unit: String(t.unit || ''), target: Math.max(1, Math.round(+t.target || 1)), done: Math.max(0, Math.round(+t.done || 0)), recurringId: t.recurringId || null, deleted: !!t.deleted });
+const visible = l => (l || []).filter(t => !t.deleted);
 
 function load() {
   try {
@@ -36,6 +38,8 @@ function load() {
         ...x, chapters: (Array.isArray(x.chapters) ? x.chapters : []).filter(c => c && c.id && c.title).map(c => ({ ...c, target: isDay(c.target) ? c.target : '' }))
       })),
       events: (Array.isArray(s.events) ? s.events : []).filter(e => e && e.id && e.title && isDay(e.date)),
+      todos: Object.fromEntries(Object.entries(s.todos && typeof s.todos === 'object' ? s.todos : {}).filter(([d, l]) => isDay(d) && Array.isArray(l)).map(([d, l]) => [d, l.filter(t => t && t.id && t.title).map(cleanTodo)])),
+      recurring: (Array.isArray(s.recurring) ? s.recurring : []).filter(t => t && t.id && t.title).map(cleanTodo),
       prefs: { ...b.prefs, ...(s.prefs && typeof s.prefs === 'object' ? s.prefs : {}) },
       streak: { ...b.streak, ...(s.streak && typeof s.streak === 'object' ? s.streak : {}) }
     };
@@ -127,7 +131,7 @@ function buildPlan() {
       let reason;
       if (od) { const n = -daysUntil(c.target); reason = `Overdue by ${plural(n, 'day')} (target ${fmtShort(c.target)})`; }
       else if (dueToday) reason = 'Target date is today';
-      else if (st.exam) reason = `Exam in${plural(st.dLeft, 'day')} · ${need.toFixed(1)} chapters/day needed`;
+      else if (st.exam) reason = `Exam in ${plural(st.dLeft, 'day')} · ${need.toFixed(1)} chapters/day needed`;
       else reason = 'No exam linked · keep steady progress';
       cand.push({ kind: 'chapter', sub, ch: c, score, reason, od });
     });
@@ -426,7 +430,7 @@ function viewToday() {
     <section><h2>${plan.filter(t => t.kind === 'chapter').length} tasks · ~${plan.length}h</h2>${body}
       ${doneToday.length ? `<h2 style="margin-top:26px">Done today (${doneToday.length})</h2>${doneToday.map(({ s, c }) => `<div class="task" style="opacity:.6"><input type="checkbox" checked data-done="${s.id}|${c.id}"><div class="grow"><div class="t" style="text-decoration:line-through">${esc(c.title)}</div><div class="why">${esc(s.name)}</div></div></div>`).join('')}` : ''}
     </section>
-    <section><h2>Pace by subject</h2><div class="card tablewrap"><table><thead><tr><th>Subject</th><th>Exam in</th><th>Left</th><th>Per day</th><th>Status</th></tr></thead><tbody>
+    <section>${targetsWidget()}<h2>Pace by subject</h2><div class="card tablewrap"><table><thead><tr><th>Subject</th><th>Exam in</th><th>Left</th><th>Per day</th><th>Status</th></tr></thead><tbody>
       ${rows.map(({ s, st }) => `<tr><td>${esc(s.name)}</td><td class="num">${st.dLeft === null ? '—' : st.dLeft < 0 ? 'over' : st.dLeft + 'd'}</td><td class="num">${st.pending}</td><td class="num">${st.need === null ? '—' : st.need.toFixed(1)}</td><td><span class="chip ${st.cls}">${st.status}</span></td></tr>`).join('')}
     </tbody></table></div>
     <p class="muted small" style="margin-top:12px">How it works: chapters/day = pending chapters ÷ (days to exam − revision days). Overdue chapters come first, then subjects with nearer exams. One task ≈ one study hour. Last ${esc(S.prefs.revisionDays)} day(s) before an exam become revision days.</p>
@@ -489,11 +493,124 @@ function viewCalendar() {
       <button class="icon" data-act="edit-event" data-id="${e.id}" title="Edit">✎</button><button class="icon" data-act="del-event" data-id="${e.id}" title="Delete">✕</button></div>`).join('') || '<p class="muted" style="margin:0">No dates yet. Add practicals, admit card release, pre-boards, result day or anything custom.</p>'}</div></section>`;
 }
 
+/* ---------- Daily Targets (complements the chapter planner) ----------
+   S.todos = { 'YYYY-MM-DD': [task] } — one list per day, kept forever as history.
+   S.recurring = [template] — copied into each new day's list automatically. */
+let targetsDay = todayStr();
+function ensureDay(day) {
+  if (!S.todos[day]) S.todos[day] = [];
+  if (day === todayStr()) {
+    // add any recurring goal not yet on today's list (also covers goals created mid-day)
+    S.recurring.forEach(r => { if (!S.todos[day].some(t => t.recurringId === r.id)) S.todos[day].push({ ...r, id: uid(), done: 0, recurringId: r.id }); });
+  }
+  return S.todos[day];
+}
+const ratio = t => Math.min(1, t.done / Math.max(1, t.target));
+const dayPct = all => { const list = visible(all); return list.length ? Math.round(list.reduce((n, t) => n + ratio(t), 0) / list.length * 100) : 0; };
+const subjectNames = () => ['General', ...S.subjects.map(s => s.name)];
+
+// Suggestions: split a daily problem budget across subjects by exam urgency + pending work.
+function suggestTargets() {
+  const out = [], budget = 20;
+  const rows = S.subjects.map(s => ({ s, st: subjectStats(s) })).filter(x => x.st.exam && x.st.dLeft >= 0);
+  const w = rows.map(x => 100 / (x.st.dLeft + 1) + 15 * x.st.overdue + x.st.pending + 1);
+  const sum = w.reduce((a, b) => a + b, 0);
+  rows.forEach((x, i) => {
+    const n = Math.max(3, Math.round(budget * w[i] / sum));
+    out.push({ title: `Solve ${n} ${x.s.name} problems`, subject: x.s.name, kind: 'qty', unit: 'problems', target: n, why: `Exam in ${plural(x.st.dLeft, 'day')} · ${x.st.pending} chapters pending` });
+    if (x.st.overdue) out.push({ title: `Revise ${Math.min(2, x.st.overdue)} overdue ${x.s.name} chapter${x.st.overdue > 1 ? 's' : ''}`, subject: x.s.name, kind: 'qty', unit: 'chapters', target: Math.min(2, x.st.overdue), why: `${x.st.overdue} overdue` });
+  });
+  const next = rows.sort((a, b) => a.st.dLeft - b.st.dLeft)[0];
+  if (next && next.st.dLeft <= 21) out.push({ title: `Complete one ${next.s.name} mock test`, subject: next.s.name, kind: 'check', unit: '', target: 1, why: `Nearest exam in ${plural(next.st.dLeft, 'day')}` });
+  const today = ensureDay(todayStr());
+  return out.filter(s => !today.some(t => t.title === s.title));
+}
+
+function editTodo(id) {
+  const list = ensureDay(targetsDay), t = list.find(x => x.id === id);
+  const rec = t && t.recurringId ? S.recurring.find(r => r.id === t.recurringId) : null;
+  openForm({
+    title: t ? 'Edit target' : 'Add daily target',
+    fields: [
+      { name: 'title', label: 'Task', value: t ? t.title : '', required: true, placeholder: 'e.g. Solve Physics problems' },
+      { name: 'subject', label: 'Subject', type: 'select', value: t ? t.subject : 'General', options: subjectNames().map(n => ({ value: n, label: n })) },
+      { name: 'kind', label: 'Type', type: 'select', value: t ? t.kind : 'qty', options: [{ value: 'qty', label: 'Count — e.g. 20 problems' }, { value: 'check', label: 'Checkbox — done / not done' }] },
+      { name: 'target', label: 'Target quantity (for counts)', type: 'number', value: t ? t.target : 20 },
+      { name: 'unit', label: 'Unit (for counts)', value: t ? t.unit : 'problems', placeholder: 'problems, pages, chapters…' },
+      { name: 'repeat', label: 'Repeat every day', type: 'select', value: rec ? 'yes' : 'no', options: [{ value: 'no', label: 'No — today only' }, { value: 'yes', label: 'Yes — recurring daily goal' }] }
+    ],
+    onSave: d => {
+      const base = cleanTodo({ id: t ? t.id : uid(), title: d.title, subject: d.subject, kind: d.kind, unit: d.kind === 'check' ? '' : d.unit, target: d.kind === 'check' ? 1 : d.target, done: t ? t.done : 0, recurringId: t ? t.recurringId : null });
+      if (d.repeat === 'yes') {
+        if (rec) Object.assign(rec, { ...base, id: rec.id, done: 0, recurringId: null });
+        else { const r = { ...base, id: uid(), done: 0, recurringId: null }; S.recurring.push(r); base.recurringId = r.id; }
+      } else if (rec) { S.recurring = S.recurring.filter(r => r.id !== rec.id); base.recurringId = null; }
+      base.done = Math.min(base.done, base.target);
+      if (t) Object.assign(t, base); else list.push(base);
+      save(t ? 'Target updated' : 'Target added');
+    },
+    onDelete: t ? () => {
+      if (rec && confirm('Also stop repeating this goal on future days?')) S.recurring = S.recurring.filter(r => r.id !== rec.id);
+      if (t.recurringId && S.recurring.some(r => r.id === t.recurringId)) t.deleted = true; // skip today, keep goal
+      else S.todos[targetsDay] = list.filter(x => x.id !== id);
+      save('Target deleted');
+    } : null
+  });
+}
+function setQty(id, v) {
+  const t = ensureDay(targetsDay).find(x => x.id === id); if (!t) return;
+  t.done = clamp(Math.round(+v || 0), 0, t.target);
+  save(t.done === t.target ? `✓ ${t.title}` : null);
+}
+
+function todoRow(t, compact) {
+  const pct = Math.round(ratio(t) * 100), full = t.done >= t.target;
+  const ctrl = t.kind === 'check'
+    ? `<input type="checkbox" ${full ? 'checked' : ''} data-todo-check="${t.id}" aria-label="Mark ${esc(t.title)} complete">`
+    : `<div class="qty"><button class="icon" data-act="todo-dec" data-id="${t.id}" aria-label="Decrease">−</button><input type="number" min="0" max="${t.target}" value="${t.done}" data-todo-qty="${t.id}" aria-label="Completed quantity"><span class="muted">/ ${t.target}</span><button class="icon" data-act="todo-inc" data-id="${t.id}" aria-label="Increase">+</button></div>`;
+  return `<div class="todo ${full ? 'full' : ''}">${ctrl}<div class="grow"><div class="t">${esc(t.title)}</div>
+    <div class="why"><span class="chip">${esc(t.subject)}</span> ${t.kind === 'qty' ? `${t.done}/${t.target} ${esc(t.unit)}` : full ? 'Done' : 'Not done'}${t.recurringId ? ' · <span class="chip muted">daily</span>' : ''}</div>
+    <div class="bar"><i style="width:${pct}%"></i></div></div>
+    ${compact ? '' : `${t.kind === 'qty' && !full ? `<button class="btn sm ghost" data-act="todo-full" data-id="${t.id}">Complete</button>` : ''}<button class="icon" data-act="todo-edit" data-id="${t.id}" title="Edit">✎</button>`}</div>`;
+}
+
+function targetsWidget() {
+  targetsDay = todayStr();
+  const list = visible(ensureDay(targetsDay)), pct = dayPct(list);
+  const units = {};
+  list.filter(t => t.kind === 'qty').forEach(t => { const u = t.unit || 'items'; units[u] = units[u] || [0, 0]; units[u][0] += t.done; units[u][1] += t.target; });
+  return `<section><div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px"><h2>Daily targets · ${pct}%</h2><a class="link" href="#targets">Manage →</a></div>
+    <div class="bar acc"><i style="width:${pct}%"></i></div>
+    ${list.length ? `<div class="muted small" style="margin-bottom:8px">${Object.entries(units).map(([u, [d, t]]) => `Total: ${d}/${t} ${esc(u)}`).join(' · ') || ''}</div>${list.map(t => todoRow(t, true)).join('')}`
+      : `<p class="muted small">No targets yet. <a href="#targets">Add one or use suggestions →</a></p>`}</section>`;
+}
+
+function viewTargets() {
+  const day = targetsDay, isToday = day === todayStr(), list = visible(ensureDay(day)), pct = dayPct(list);
+  const sugg = isToday ? suggestTargets() : [];
+  const hist = Array.from({ length: 7 }, (_, i) => addDays(todayStr(), i - 6)).map(d => ({ d, l: S.todos[d] || [] }));
+  return `<div class="head"><div><p class="eyebrow">${fmtDate(day)}${isToday ? ' · today' : ' · history'}</p><h1>Daily Targets</h1><p class="sub">Measurable goals for the day — problems, pages, mock tests. Works alongside the chapter plan.</p></div>
+    <div class="actions"><button class="btn sm" data-act="t-prev" aria-label="Previous day">←</button>${isToday ? '' : '<button class="btn sm ghost" data-act="t-today">Today</button>'}<button class="btn sm" data-act="t-next" aria-label="Next day" ${isToday ? 'disabled' : ''}>→</button><button class="btn primary" data-act="todo-add">+ Add target</button></div></div>
+    <div class="grid g2" style="align-items:start"><section>
+      <div class="card" style="margin-bottom:14px"><p class="eyebrow">Daily completion</p><div class="stat-big">${pct}<small>%</small></div><div class="bar acc"><i style="width:${pct}%"></i></div><div class="muted small">${list.filter(t => t.done >= t.target).length} of ${plural(list.length, 'target')} complete</div></div>
+      ${list.length ? list.map(t => todoRow(t)).join('') : `<div class="empty"><h3>No targets for this day</h3><p>${isToday ? 'Add your own or use a suggestion.' : 'Nothing was recorded.'}</p></div>`}
+    </section><section>
+      ${isToday ? `<h2>Suggested for today</h2><div class="card rows">${sugg.length ? sugg.map((s, i) => `<div class="row"><div class="grow"><div class="t">${esc(s.title)}</div><div class="muted small">${esc(s.why)}</div></div><button class="btn sm" data-act="sugg-add" data-i="${i}">Add</button></div>`).join('') + `<div class="row"><span class="grow"></span><button class="btn sm primary" data-act="sugg-all">Add all</button></div>` : '<p class="muted" style="margin:0">Add exams and chapters to get suggestions, or you already added them all.</p>'}</div>
+      <p class="muted small" style="margin-top:8px">Suggestions split 20 problems/day across subjects, weighted by exam nearness, overdue chapters and pending chapters.</p>` : ''}
+      <h2 style="margin-top:20px">Last 7 days</h2><div class="card"><div class="hist">${hist.map(h => { const p = dayPct(h.l); return `<button class="hday ${h.d === day ? 'on' : ''}" data-act="t-go" data-d="${h.d}" title="${fmtDate(h.d)}"><span class="hb"><i style="height:${visible(h.l).length ? Math.max(4, p) : 0}%"></i></span><span>${parseDay(h.d).toLocaleDateString('en-IN', { weekday: 'narrow' })}</span><span class="muted">${visible(h.l).length ? p + '%' : '–'}</span></button>`; }).join('')}</div></div>
+      <h2 style="margin-top:20px">Recurring daily goals</h2><div class="card rows">${S.recurring.length ? S.recurring.map(r => `<div class="row"><div class="grow"><div class="t">${esc(r.title)}</div><div class="muted small">${esc(r.subject)} · ${r.kind === 'qty' ? `${r.target} ${esc(r.unit)} every day` : 'every day'}</div></div><button class="icon" data-act="rec-del" data-id="${r.id}" title="Stop repeating">✕</button></div>`).join('') : '<p class="muted" style="margin:0">None yet. Set “Repeat every day” when adding a target.</p>'}</div>
+    </section></div>`;
+}
+
 /* ---------- Router & events ---------- */
-const VIEWS = { overview: viewOverview, today: viewToday, exams: viewExams, subjects: viewSubjects, calendar: viewCalendar };
+const VIEWS = { overview: viewOverview, today: viewToday, targets: viewTargets, exams: viewExams, subjects: viewSubjects, calendar: viewCalendar };
 function current() { const v = location.hash.slice(1); return VIEWS[v] ? v : 'overview'; }
 function render() {
   const v = current();
+  // Roll over to a fresh daily target list (from recurring goals); earlier days stay as history.
+  const snap = JSON.stringify(S.todos[todayStr()] || null);
+  ensureDay(todayStr());
+  if (JSON.stringify(S.todos[todayStr()]) !== snap) { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* ignore */ } }
   try { $('#view').innerHTML = VIEWS[v](); }
   catch (err) { console.error(err); $('#view').innerHTML = `<div class="empty"><h3>Something went wrong showing this page</h3><p>Your data is safe. Try another section or reload.</p></div>`; }
   $$('#nav a').forEach(a => a.classList.toggle('on', a.dataset.v === v));
@@ -520,12 +637,28 @@ document.addEventListener('click', e => {
     case 'ics': exportICS(); break;
     case 'cal-prev': calCursor = new Date(calCursor.getFullYear(), calCursor.getMonth() - 1, 1); render(); break;
     case 'cal-next': calCursor = new Date(calCursor.getFullYear(), calCursor.getMonth() + 1, 1); render(); break;
+    case 'todo-add': editTodo(); break;
+    case 'todo-edit': editTodo(id); break;
+    case 'todo-inc': case 'todo-dec': { const t = ensureDay(targetsDay).find(x => x.id === id); if (t) setQty(id, t.done + (b.dataset.act === 'todo-inc' ? 1 : -1)); break; }
+    case 'todo-full': { const t = ensureDay(targetsDay).find(x => x.id === id); if (t) setQty(id, t.target); break; }
+    case 'sugg-add': case 'sugg-all': {
+      const sg = suggestTargets(), pick = b.dataset.act === 'sugg-all' ? sg : [sg[+b.dataset.i]].filter(Boolean);
+      pick.forEach(s => ensureDay(todayStr()).push(cleanTodo({ ...s, id: uid(), done: 0 })));
+      save(`${plural(pick.length, 'target')} added`); break;
+    }
+    case 't-prev': targetsDay = addDays(targetsDay, -1); render(); break;
+    case 't-next': if (targetsDay < todayStr()) { targetsDay = addDays(targetsDay, 1); render(); } break;
+    case 't-today': targetsDay = todayStr(); render(); break;
+    case 't-go': targetsDay = b.dataset.d; render(); break;
+    case 'rec-del': if (confirm('Stop repeating this goal? Past and today’s records stay.')) { S.recurring = S.recurring.filter(r => r.id !== id); ensureDay(todayStr()).forEach(t => { if (t.recurringId === id) t.recurringId = null; }); save('Recurring goal removed'); } break;
     case 'cal-today': { const d = new Date(); calCursor = new Date(d.getFullYear(), d.getMonth(), 1); render(); break; }
   }
 });
 document.addEventListener('change', e => {
   const t = e.target;
   if (t.dataset.done) { const [s, c] = t.dataset.done.split('|'); setDone(s, c, t.checked); }
+  else if (t.dataset.todoCheck) setQty(t.dataset.todoCheck, t.checked ? 1 : 0);
+  else if (t.dataset.todoQty) setQty(t.dataset.todoQty, t.value);
   else if (t.id === 'pref-hours') { S.prefs.dailyHours = clamp(Math.round(+t.value || 6), 1, 14); save('Plan updated'); }
   else if (t.id === 'pref-buf') { S.prefs.revisionDays = clamp(Math.round(+t.value || 0), 0, 7); save('Plan updated'); }
 });

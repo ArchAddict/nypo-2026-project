@@ -13,6 +13,7 @@ It answers three questions: *What exam is next? How prepared am I? What should I
 - **Important dates** — practicals, admit card release, pre-boards, result day and custom events. Month calendar view and `.ics` export (exams include a 1-day-before reminder).
 - **Subjects** — chapters per subject (paste a whole syllabus, one per line), target dates, completion checkboxes, completion % and a readiness score. "Auto-set targets" spreads pending chapters evenly before the exam.
 - **Today** — an automatically generated daily study plan that recalculates when you tick a chapter.
+- **Daily Targets** — measurable daily to-dos alongside the chapter plan: count tasks (e.g. 12/20 problems, with +/− and direct entry) and checkbox tasks (e.g. one mock test), each with its own progress bar, plus an overall daily completion %. Add, edit, delete and complete tasks. **Recurring daily goals** are copied into a fresh list each day, while earlier days are kept as history (7-day chart, browsable by day). **Suggested targets** split 20 problems/day across subjects, weighted by exam nearness, overdue chapters and pending chapters. A widget on Today shows totals per unit (e.g. "Total: 8/20 problems").
 - **Overview** — overall preparation, study streak, upcoming dates and warnings (same-day / back-to-back exams, overdue chapters, low completion close to an exam).
 - **Persistence** — everything is saved in `localStorage`. Corrupted data falls back safely instead of crashing.
 - Sample data is tagged and can be removed in one click. Works on mobile (bottom tab bar).

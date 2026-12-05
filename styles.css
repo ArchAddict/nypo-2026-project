@@ -135,6 +135,23 @@ td{padding:10px 8px 10px 0;border-bottom:1px solid var(--line)}
 td.num{font-family:var(--mono)}
 .tablewrap{overflow-x:auto}
 
+/* Daily targets */
+.todo{display:flex;gap:12px;align-items:center;padding:12px 14px;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);margin-bottom:8px}
+.todo .t{font-weight:500}
+.todo .why{font-size:13px;color:var(--ink2);margin-top:2px}
+.todo .bar{margin:8px 0 0;height:4px}
+.todo.full{border-color:rgba(181,204,90,.35)}
+.todo.full .t{color:var(--ink3);text-decoration:line-through}
+.qty{display:flex;align-items:center;gap:2px;font-family:var(--mono);font-size:13px;flex-shrink:0}
+.qty input{width:52px;padding:5px 6px;text-align:center}
+.qty .icon{font-size:16px;padding:2px 8px;border:1px solid var(--line2)}
+.hist{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
+.hday{background:none;border:1px solid transparent;border-radius:8px;padding:6px 2px;display:flex;flex-direction:column;align-items:center;gap:4px;cursor:pointer;font-family:var(--mono);font-size:11px}
+.hday.on{border-color:var(--line2);background:var(--panel2)}
+.hb{height:56px;width:14px;background:var(--panel2);border-radius:4px;display:flex;align-items:flex-end;overflow:hidden}
+.hb i{display:block;width:100%;background:var(--good)}
+.btn:disabled{opacity:.4;cursor:default}
+
 /* Calendar */
 .cal-head{display:flex;align-items:center;gap:10px;margin-bottom:12px}
 .cal-head h2{margin:0;min-width:180px}
@@ -187,6 +204,8 @@ textarea{min-height:90px;resize:vertical}
   .cal .day{min-height:62px;padding:3px}
   .ev{font-size:0;height:6px;padding:0;margin-top:2px}
   .mobile-only{display:flex!important}
+  .todo{flex-wrap:wrap;gap:10px}
+  .todo .grow{flex:1 1 100%;order:-1}
   .exam-row{flex-wrap:wrap;gap:6px 12px}
   .exam-row .grow{flex:1 1 150px}
   .exam-row .cd{order:9;width:100%;margin:0;padding-left:106px}
