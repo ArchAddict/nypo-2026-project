@@ -1,0 +1,49 @@
+# EXAMFLOW
+
+**Your board exams. Your timeline. Your game plan.**
+
+A board examination countdown and study planner for Class 11–12 students, built for NYPO 2026 (Senior Track).
+
+It answers three questions: *What exam is next? How prepared am I? What should I study today?*
+
+## Features
+
+- **My Exams** — add, edit and delete exams (subject, date, time). One-click **CBSE Class 12 preset** (Physics, Chemistry, Mathematics, English Core, Computer Science) with NCERT chapter lists. Preset dates are marked *Tentative*: edit them to match the official CBSE date sheet.
+- **Live countdowns** — a large countdown to the next exam plus a countdown on every exam, in days, hours, minutes and seconds.
+- **Important dates** — practicals, admit card release, pre-boards, result day and custom events. Month calendar view and `.ics` export (exams include a 1-day-before reminder).
+- **Subjects** — chapters per subject (paste a whole syllabus, one per line), target dates, completion checkboxes, completion % and a readiness score. "Auto-set targets" spreads pending chapters evenly before the exam.
+- **Today** — an automatically generated daily study plan that recalculates when you tick a chapter.
+- **Overview** — overall preparation, study streak, upcoming dates and warnings (same-day / back-to-back exams, overdue chapters, low completion close to an exam).
+- **Persistence** — everything is saved in `localStorage`. Corrupted data falls back safely instead of crashing.
+- Sample data is tagged and can be removed in one click. Works on mobile (bottom tab bar).
+
+## How the Today planner works (rule-based, no AI)
+
+For each subject whose exam has not passed:
+
+```
+daysLeft = days until exam − revision days (min 1)
+need     = pending chapters ÷ daysLeft          → chapters per day required
+score    = 100/(days until exam + 1) + 15 × overdue chapters + 5 × need
+```
+
+- Overdue chapters get the highest priority, then chapters whose target is today, then each subject's daily quota (`ceil(need)`), ordered by nearest target date.
+- Within the revision window (default 2 days before an exam) a revision task is added for that subject.
+- The plan has as many tasks as your study hours for the day (1 task ≈ 1 hour).
+- Completed chapters are never candidates, and the plan is rebuilt on every change.
+- Edge cases: no exams, no chapters, everything complete (revision mode), exams already passed (skipped), multiple exams on the same day (warning).
+
+## Run locally
+
+No build step, no dependencies.
+
+```bash
+python -m http.server 5173
+# open http://localhost:5173
+```
+
+(Opening `index.html` directly also works in most browsers.)
+
+## Tech
+
+HTML, CSS and vanilla JavaScript; `localStorage`. Deployed as a static site on GitHub Pages.

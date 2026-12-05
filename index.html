@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EXAMFLOW — Board exam countdown &amp; study planner</title>
+<meta name="description" content="Track board exams, important dates and chapter progress, and get a daily study plan.">
+<meta name="theme-color" content="#11110f">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <div class="brand">
+      <div class="logo">EXAM<span>FLOW</span></div>
+      <p class="tag">Your board exams. Your timeline. Your game plan.</p>
+    </div>
+    <nav class="nav" id="nav">
+      <a href="#overview" data-v="overview"><i>◎</i><span>Overview</span></a>
+      <a href="#today" data-v="today"><i>☀</i><span>Today</span></a>
+      <a href="#exams" data-v="exams"><i>▤</i><span>My Exams</span></a>
+      <a href="#subjects" data-v="subjects"><i>☰</i><span>Subjects</span></a>
+      <a href="#calendar" data-v="calendar"><i>▦</i><span>Calendar</span></a>
+    </nav>
+    <div class="side-foot">
+      <button class="link" id="btn-clear-preset">Remove preset / sample data</button>
+      <button class="link danger" id="btn-reset">Reset everything</button>
+      <p class="fine">Saved in this browser (localStorage).</p>
+    </div>
+  </aside>
+  <main class="main" id="view"></main>
+</div>
+
+<dialog id="modal">
+  <form method="dialog" id="modal-form">
+    <h3 id="modal-title"></h3>
+    <div id="modal-body"></div>
+    <div class="modal-actions">
+      <button type="button" class="btn ghost danger" id="modal-delete" hidden>Delete</button>
+      <span class="grow"></span>
+      <button type="button" class="btn ghost" id="modal-cancel">Cancel</button>
+      <button type="submit" class="btn primary" id="modal-save">Save</button>
+    </div>
+  </form>
+</dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="app.js"></script>
+</body>
+</html>

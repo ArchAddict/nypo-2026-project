@@ -1,0 +1,538 @@
+/* EXAMFLOW — vanilla JS, localStorage. No build step. */
+'use strict';
+
+/* ---------- Utilities ---------- */
+const KEY = 'examflow.v1';
+const DAY = 864e5;
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-3);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const clamp = (n, a, b) => Math.max(a, Math.min(b, n));
+const isDay = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s);
+const dayStr = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const todayStr = () => dayStr(new Date());
+const parseDay = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+const daysUntil = s => Math.round((parseDay(s) - parseDay(todayStr())) / DAY);
+const addDays = (s, n) => { const d = parseDay(s); d.setDate(d.getDate() + n); return dayStr(d); };
+const fmtDate = s => parseDay(s).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+const fmtShort = s => parseDay(s).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+const fmtTime = t => { if (!t) return ''; const [h, m] = t.split(':').map(Number); const d = new Date(2000, 0, 1, h, m); return d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }); };
+const examAt = e => { const [h, m] = (e.time || '10:30').split(':').map(Number); const d = parseDay(e.date); d.setHours(h || 0, m || 0); return d; };
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+const EVENT_TYPES = { practical: 'Practicals', admit: 'Admit card release', preboard: 'Pre-board exam', result: 'Result day', custom: 'Custom' };
+
+/* ---------- State & persistence ---------- */
+const blank = () => ({ exams: [], subjects: [], events: [], prefs: { dailyHours: 6, revisionDays: 2 }, streak: { lastDay: null, count: 0 } });
+
+function load() {
+  try {
+    const s = JSON.parse(localStorage.getItem(KEY));
+    if (!s || typeof s !== 'object') return blank();
+    const b = blank();
+    return {
+      exams: (Array.isArray(s.exams) ? s.exams : []).filter(e => e && e.id && e.subject && isDay(e.date)),
+      subjects: (Array.isArray(s.subjects) ? s.subjects : []).filter(x => x && x.id && x.name).map(x => ({
+        ...x, chapters: (Array.isArray(x.chapters) ? x.chapters : []).filter(c => c && c.id && c.title).map(c => ({ ...c, target: isDay(c.target) ? c.target : '' }))
+      })),
+      events: (Array.isArray(s.events) ? s.events : []).filter(e => e && e.id && e.title && isDay(e.date)),
+      prefs: { ...b.prefs, ...(s.prefs && typeof s.prefs === 'object' ? s.prefs : {}) },
+      streak: { ...b.streak, ...(s.streak && typeof s.streak === 'object' ? s.streak : {}) }
+    };
+  } catch (err) {
+    console.warn('EXAMFLOW: stored data unreadable, starting fresh', err);
+    return blank();
+  }
+}
+let S = load();
+function save(msg) {
+  try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('Could not save — storage full or blocked'); }
+  render();
+  if (msg) toast(msg);
+}
+
+/* ---------- Derived data ---------- */
+const examOf = sub => S.exams.find(e => e.id === sub.examId) || null;
+const sortedExams = () => [...S.exams].sort((a, b) => examAt(a) - examAt(b));
+
+function subjectStats(sub) {
+  const exam = examOf(sub), today = todayStr(), buf = +S.prefs.revisionDays || 0;
+  const total = sub.chapters.length, done = sub.chapters.filter(c => c.done).length, pending = total - done;
+  const overdue = sub.chapters.filter(c => !c.done && c.target && c.target < today).length;
+  const dLeft = exam ? daysUntil(exam.date) : null;
+  const pct = total ? Math.round(done / total * 100) : 0;
+  const need = pending && dLeft !== null && dLeft >= 0 ? pending / Math.max(1, dLeft - buf) : null;
+  let status, cls;
+  if (exam && dLeft < 0) { status = 'Exam over'; cls = 'muted'; }
+  else if (!total) { status = 'No chapters'; cls = 'muted'; }
+  else if (!pending) { status = 'Complete'; cls = 'good'; }
+  else if (overdue) { status = `${overdue} overdue`; cls = 'bad'; }
+  else if (need !== null && need > 1.5) { status = 'Tight'; cls = 'warn'; }
+  else { status = 'On track'; cls = 'good'; }
+  // Readiness: completion, penalised for overdue chapters and for an unrealistic daily pace.
+  let readiness = total ? pct - overdue * 5 - (need && need > 1 ? Math.round((need - 1) * 10) : 0) : 0;
+  readiness = clamp(readiness, 0, 100);
+  return { exam, total, done, pending, overdue, dLeft, pct, need, status, cls, readiness };
+}
+
+function warnings() {
+  const w = [], up = sortedExams().filter(e => daysUntil(e.date) >= 0);
+  for (let i = 0; i < up.length - 1; i++) {
+    const a = up[i], b = up[i + 1], gap = daysUntil(b.date) - daysUntil(a.date);
+    if (gap === 0) w.push({ lvl: 'bad', html: `<b>Same day</b> ${esc(a.subject)} and ${esc(b.subject)} are both on ${fmtShort(a.date)}.` });
+    else if (gap === 1) w.push({ lvl: 'w', html: `<b>Back-to-back</b> ${esc(a.subject)} (${fmtShort(a.date)}) is followed by ${esc(b.subject)} the next day.` });
+  }
+  S.subjects.forEach(sub => {
+    const st = subjectStats(sub);
+    if (st.exam && st.dLeft < 0) return;
+    if (st.overdue) w.push({ lvl: 'bad', html: `<b>Overdue</b> ${plural(st.overdue, 'chapter')} in ${esc(sub.name)} past target date.` });
+    if (st.exam && st.dLeft <= 7 && st.total && st.pct < 60) w.push({ lvl: 'w', html: `<b>At risk</b> ${esc(sub.name)} exam in ${plural(st.dLeft, 'day')}, only ${st.pct}% complete.` });
+  });
+  return w;
+}
+
+/* ---------- Study planner (rule-based, deterministic) ----------
+   For each subject whose exam has not passed:
+     daysLeft = days until exam, minus the revision buffer (min 1)
+     need     = pending chapters / daysLeft        (chapters per day to finish in time)
+     subScore = 100/(examDays+1) + 15*overdue + 5*need
+   Each pending chapter gets a score: the first ceil(need) chapters of a subject are its
+   "quota" for today; overdue chapters get a large bonus; target-today a medium bonus.
+   Exams inside the revision window add a revision task. Top N (N = study hours) win.
+   Completed chapters are never candidates, so the plan rebuilds itself on every change. */
+function buildPlan() {
+  const today = todayStr(), slots = clamp(Math.round(+S.prefs.dailyHours || 6), 1, 14), buf = +S.prefs.revisionDays || 0;
+  const cand = [];
+  S.subjects.forEach(sub => {
+    const st = subjectStats(sub);
+    if (st.exam && st.dLeft < 0) return; // exam already happened
+    if (st.exam && st.dLeft <= buf) {
+      cand.push({ kind: 'revise', sub, score: 1000 - st.dLeft, reason: st.dLeft === 0 ? 'Exam today — quick formula/key-point review only' : `Exam in ${plural(st.dLeft, 'day')} — revision window` });
+    }
+    const pend = sub.chapters.filter(c => !c.done).sort((a, b) => {
+      const ao = !!(a.target && a.target < today), bo = !!(b.target && b.target < today);
+      if (ao !== bo) return ao ? -1 : 1;
+      return (a.target || '9999-12-31').localeCompare(b.target || '9999-12-31');
+    });
+    if (!pend.length) return;
+    const days = st.exam ? Math.max(1, st.dLeft - buf) : 30;
+    const need = pend.length / days;
+    const subScore = (st.exam ? 100 / (st.dLeft + 1) : 3) + 15 * st.overdue + 5 * need;
+    const quota = Math.max(1, Math.ceil(need));
+    pend.forEach((c, i) => {
+      const od = !!(c.target && c.target < today), dueToday = c.target === today;
+      let score = i < quota ? subScore + 50 : subScore / (i + 2);
+      if (od) score += 500 - daysUntil(c.target);
+      if (dueToday) score += 300;
+      let reason;
+      if (od) { const n = -daysUntil(c.target); reason = `Overdue by ${plural(n, 'day')} (target ${fmtShort(c.target)})`; }
+      else if (dueToday) reason = 'Target date is today';
+      else if (st.exam) reason = `Exam in${plural(st.dLeft, 'day')} · ${need.toFixed(1)} chapters/day needed`;
+      else reason = 'No exam linked · keep steady progress';
+      cand.push({ kind: 'chapter', sub, ch: c, score, reason, od });
+    });
+  });
+  cand.sort((a, b) => b.score - a.score);
+  return cand.slice(0, slots);
+}
+
+function setDone(subId, chId, done) {
+  const sub = S.subjects.find(s => s.id === subId); if (!sub) return;
+  const ch = sub.chapters.find(c => c.id === chId); if (!ch) return;
+  ch.done = done; ch.doneAt = done ? todayStr() : null;
+  if (done) {
+    const t = todayStr();
+    if (S.streak.lastDay !== t) { S.streak.count = S.streak.lastDay === addDays(t, -1) ? (S.streak.count || 0) + 1 : 1; S.streak.lastDay = t; }
+  }
+  save(done ? `✓ ${ch.title}` : null);
+}
+const streakNow = () => (S.streak.lastDay === todayStr() || S.streak.lastDay === addDays(todayStr(), -1)) ? S.streak.count || 0 : 0;
+
+function autoTargets(sub, from) {
+  const exam = examOf(sub);
+  if (!exam) { toast('Link this subject to an exam first'); return false; }
+  const buf = Math.max(1, +S.prefs.revisionDays || 0);
+  const start = from || todayStr(), end = addDays(exam.date, -buf - 1);
+  const span = Math.max(0, daysUntil(end) - daysUntil(start));
+  const pend = sub.chapters.filter(c => !c.done);
+  pend.forEach((c, i) => { c.target = addDays(start, Math.round(span * (i + 1) / pend.length)); });
+  return true;
+}
+
+/* ---------- CBSE Class 12 preset (dates tentative) ---------- */
+const CBSE = [
+  { subject: 'Physics', date: '2027-02-21', ch: ['Electric Charges and Fields', 'Electrostatic Potential and Capacitance', 'Current Electricity', 'Moving Charges and Magnetism', 'Magnetism and Matter', 'Electromagnetic Induction', 'Alternating Current', 'Electromagnetic Waves', 'Ray Optics and Optical Instruments', 'Wave Optics', 'Dual Nature of Radiation and Matter', 'Atoms', 'Nuclei', 'Semiconductor Electronics'] },
+  { subject: 'Chemistry', date: '2027-02-28', ch: ['Solutions', 'Electrochemistry', 'Chemical Kinetics', 'The d- and f-Block Elements', 'Coordination Compounds', 'Haloalkanes and Haloarenes', 'Alcohols, Phenols and Ethers', 'Aldehydes, Ketones and Carboxylic Acids', 'Amines', 'Biomolecules'] },
+  { subject: 'Mathematics', date: '2027-03-09', ch: ['Relations and Functions', 'Inverse Trigonometric Functions', 'Matrices', 'Determinants', 'Continuity and Differentiability', 'Application of Derivatives', 'Integrals', 'Application of Integrals', 'Differential Equations', 'Vector Algebra', 'Three Dimensional Geometry', 'Linear Programming', 'Probability'] },
+  { subject: 'English Core', date: '2027-03-12', ch: ['Reading comprehension practice', 'Writing skills — notice, invitation, letter, article', 'Flamingo — prose', 'Flamingo — poetry', 'Vistas — supplementary reader'] },
+  { subject: 'Computer Science', date: '2027-03-25', ch: ['Python revision tour', 'Functions', 'Exception handling', 'File handling', 'Data structures — stack', 'Computer networks', 'Database concepts', 'Structured Query Language (SQL)', 'Interface of Python with SQL'] }
+];
+const CBSE_EVENTS = [
+  { type: 'preboard', title: 'School pre-board exams begin', date: '2027-01-05' },
+  { type: 'practical', title: 'Practical exams begin', date: '2027-01-18' },
+  { type: 'admit', title: 'Admit card release (expected)', date: '2027-02-05' },
+  { type: 'result', title: 'Result day (expected)', date: '2027-05-13' }
+];
+
+function loadPreset(withSample) {
+  const tag = withSample ? 'sample' : 'preset';
+  const today = todayStr();
+  CBSE.forEach(p => {
+    if (S.exams.some(e => e.subject.toLowerCase() === p.subject.toLowerCase() && e.date === p.date)) return;
+    const exam = { id: uid(), subject: p.subject, date: p.date, time: '10:30', notes: 'CBSE Class 12 — tentative, check official date sheet', tag };
+    S.exams.push(exam);
+    let sub = S.subjects.find(s => s.name.toLowerCase() === p.subject.toLowerCase());
+    if (!sub) { sub = { id: uid(), name: p.subject, examId: exam.id, tag, chapters: [] }; S.subjects.push(sub); }
+    else sub.examId = sub.examId || exam.id;
+    if (!sub.chapters.length) {
+      sub.chapters = p.ch.map(t => ({ id: uid(), title: t, target: '', done: false, doneAt: null }));
+      autoTargets(sub, withSample ? addDays(today, -28) : today);
+      if (withSample) sub.chapters.forEach(c => { if (c.target < addDays(today, -6)) { c.done = true; c.doneAt = c.target; } });
+    }
+  });
+  CBSE_EVENTS.forEach(ev => { if (!S.events.some(e => e.title === ev.title)) S.events.push({ id: uid(), ...ev, tag }); });
+  save(withSample ? 'Sample data loaded — remove it any time from the sidebar' : 'CBSE Class 12 preset loaded (tentative dates)');
+}
+
+function clearPreset() {
+  const n = S.exams.filter(e => e.tag).length + S.subjects.filter(s => s.tag).length + S.events.filter(e => e.tag).length;
+  if (!n) { toast('No preset or sample data to remove'); return; }
+  if (!confirm('Remove all preset/sample exams, subjects and events? Your own entries stay.')) return;
+  const gone = new Set(S.exams.filter(e => e.tag).map(e => e.id));
+  S.exams = S.exams.filter(e => !e.tag);
+  S.subjects = S.subjects.filter(s => !s.tag).map(s => gone.has(s.examId) ? { ...s, examId: null } : s);
+  S.events = S.events.filter(e => !e.tag);
+  save('Preset/sample data removed');
+}
+
+/* ---------- Modal form ---------- */
+let modalHandler = null;
+function openForm({ title, fields, onSave, onDelete, saveLabel = 'Save' }) {
+  $('#modal-title').textContent = title;
+  $('#modal-body').innerHTML = fields.map(f => {
+    const id = 'f_' + f.name, req = f.required ? 'required' : '';
+    let input;
+    if (f.type === 'select') input = `<select id="${id}" name="${f.name}" ${req}>${f.options.map(o => `<option value="${esc(o.value)}" ${o.value === (f.value ?? '') ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}</select>`;
+    else if (f.type === 'textarea') input = `<textarea id="${id}" name="${f.name}" ${req} placeholder="${esc(f.placeholder || '')}">${esc(f.value || '')}</textarea>`;
+    else input = `<input id="${id}" name="${f.name}" type="${f.type || 'text'}" value="${esc(f.value || '')}" ${req} placeholder="${esc(f.placeholder || '')}" ${f.type === 'text' || !f.type ? 'maxlength="120"' : ''}>`;
+    return `<div class="field"><label for="${id}">${esc(f.label)}</label>${input}${f.hint ? `<span class="hint">${esc(f.hint)}</span>` : ''}</div>`;
+  }).join('');
+  $('#modal-save').textContent = saveLabel;
+  const del = $('#modal-delete');
+  del.hidden = !onDelete;
+  del.onclick = () => { if (onDelete && onDelete() !== false) $('#modal').close(); };
+  modalHandler = onSave;
+  $('#modal').showModal();
+  const first = $('#modal-body input, #modal-body select, #modal-body textarea'); if (first) first.focus();
+}
+$('#modal-form').addEventListener('submit', e => {
+  e.preventDefault();
+  const data = Object.fromEntries(new FormData(e.target).entries());
+  for (const k in data) data[k] = String(data[k]).trim();
+  if (modalHandler && modalHandler(data) === false) return;
+  $('#modal').close();
+});
+$('#modal-cancel').onclick = () => $('#modal').close();
+
+let toastT;
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2400); }
+
+/* ---------- CRUD actions ---------- */
+const examOptions = () => [{ value: '', label: '— No exam linked —' }, ...sortedExams().map(e => ({ value: e.id, label: `${e.subject} · ${fmtShort(e.date)}` }))];
+
+function editExam(id) {
+  const e = S.exams.find(x => x.id === id) || {};
+  openForm({
+    title: id ? 'Edit exam' : 'Add exam',
+    fields: [
+      { name: 'subject', label: 'Subject', value: e.subject, required: true, placeholder: 'e.g. Physics' },
+      { name: 'date', label: 'Date', type: 'date', value: e.date, required: true },
+      { name: 'time', label: 'Start time', type: 'time', value: e.time || '10:30', required: true },
+      { name: 'notes', label: 'Notes (optional)', value: e.notes, placeholder: 'Centre, paper code…' }
+    ],
+    onSave: d => {
+      if (!isDay(d.date)) { toast('Pick a valid date'); return false; }
+      if (id) { Object.assign(e, d); save('Exam updated'); return; }
+      const exam = { id: uid(), ...d };
+      S.exams.push(exam);
+      if (!S.subjects.some(s => s.name.toLowerCase() === d.subject.toLowerCase())) S.subjects.push({ id: uid(), name: d.subject, examId: exam.id, chapters: [] });
+      else { const s = S.subjects.find(s => s.name.toLowerCase() === d.subject.toLowerCase()); if (!s.examId) s.examId = exam.id; }
+      save('Exam added — subject created for chapter tracking');
+    },
+    onDelete: id ? () => delExam(id) : null
+  });
+}
+function delExam(id) {
+  const e = S.exams.find(x => x.id === id); if (!e || !confirm(`Delete the ${e.subject} exam?`)) return false;
+  S.exams = S.exams.filter(x => x.id !== id);
+  S.subjects.forEach(s => { if (s.examId === id) s.examId = null; });
+  save('Exam deleted');
+}
+
+function editSubject(id) {
+  const s = S.subjects.find(x => x.id === id) || {};
+  openForm({
+    title: id ? 'Edit subject' : 'Add subject',
+    fields: [
+      { name: 'name', label: 'Subject name', value: s.name, required: true },
+      { name: 'examId', label: 'Linked exam', type: 'select', value: s.examId || '', options: examOptions(), hint: 'The planner uses this exam date to pace chapters.' }
+    ],
+    onSave: d => {
+      if (id) { s.name = d.name; s.examId = d.examId || null; save('Subject updated'); }
+      else { S.subjects.push({ id: uid(), name: d.name, examId: d.examId || null, chapters: [] }); save('Subject added'); }
+    },
+    onDelete: id ? () => { if (!confirm(`Delete ${s.name} and all its chapters?`)) return false; S.subjects = S.subjects.filter(x => x.id !== id); save('Subject deleted'); } : null
+  });
+}
+
+function editChapter(subId, chId) {
+  const sub = S.subjects.find(x => x.id === subId); if (!sub) return;
+  const c = sub.chapters.find(x => x.id === chId);
+  const fields = c
+    ? [{ name: 'title', label: 'Chapter / topic', value: c.title, required: true }, { name: 'target', label: 'Target completion date', type: 'date', value: c.target }]
+    : [{ name: 'title', label: 'Chapters / topics', type: 'textarea', required: true, placeholder: 'One per line — paste a whole syllabus', hint: 'Each line becomes a chapter.' },
+       { name: 'target', label: 'Target date (optional)', type: 'date', hint: 'Leave empty and use “Auto-set targets” to spread them before the exam.' }];
+  openForm({
+    title: c ? 'Edit chapter' : `Add chapters — ${sub.name}`,
+    fields,
+    onSave: d => {
+      const target = isDay(d.target) ? d.target : '';
+      if (c) { c.title = d.title; c.target = target; save('Chapter updated'); return; }
+      const lines = d.title.split('\n').map(l => l.trim()).filter(Boolean).slice(0, 60);
+      lines.forEach(t => sub.chapters.push({ id: uid(), title: t.slice(0, 120), target, done: false, doneAt: null }));
+      save(`${plural(lines.length, 'chapter')} added`);
+    },
+    onDelete: c ? () => { sub.chapters = sub.chapters.filter(x => x.id !== chId); save('Chapter deleted'); } : null
+  });
+}
+
+function editEvent(id, presetDate) {
+  const e = S.events.find(x => x.id === id) || {};
+  openForm({
+    title: id ? 'Edit date' : 'Add important date',
+    fields: [
+      { name: 'type', label: 'Type', type: 'select', value: e.type || 'custom', options: Object.entries(EVENT_TYPES).map(([value, label]) => ({ value, label })) },
+      { name: 'title', label: 'Title', value: e.title, required: true, placeholder: 'e.g. Chemistry practical' },
+      { name: 'date', label: 'Date', type: 'date', value: e.date || presetDate, required: true }
+    ],
+    onSave: d => {
+      if (!isDay(d.date)) { toast('Pick a valid date'); return false; }
+      if (id) { Object.assign(e, d); save('Date updated'); }
+      else { S.events.push({ id: uid(), ...d }); save('Date added'); }
+    },
+    onDelete: id ? () => { S.events = S.events.filter(x => x.id !== id); save('Date deleted'); } : null
+  });
+}
+
+function exportICS() {
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').split('.')[0] + 'Z';
+  const clean = s => String(s).replace(/[\\;,]/g, m => '\\' + m).replace(/\n/g, '\\n');
+  const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//EXAMFLOW//Board Exams//EN', 'CALSCALE:GREGORIAN'];
+  S.exams.forEach(e => {
+    const d = e.date.replace(/-/g, ''), t = (e.time || '10:30').replace(':', '') + '00';
+    L.push('BEGIN:VEVENT', `UID:${e.id}@examflow`, `DTSTAMP:${stamp}`, `DTSTART:${d}T${t}`, 'DURATION:PT3H', `SUMMARY:${clean(e.subject + ' — Board exam')}`, `DESCRIPTION:${clean(e.notes || '')}`,
+      'BEGIN:VALARM', 'TRIGGER:-P1D', 'ACTION:DISPLAY', `DESCRIPTION:${clean(e.subject + ' exam tomorrow')}`, 'END:VALARM', 'END:VEVENT');
+  });
+  S.events.forEach(e => {
+    const d = e.date.replace(/-/g, '');
+    L.push('BEGIN:VEVENT', `UID:${e.id}@examflow`, `DTSTAMP:${stamp}`, `DTSTART;VALUE=DATE:${d}`, `DTEND;VALUE=DATE:${addDays(e.date, 1).replace(/-/g, '')}`, `SUMMARY:${clean(e.title)}`, `CATEGORIES:${clean(EVENT_TYPES[e.type] || 'Custom')}`, 'END:VEVENT');
+  });
+  L.push('END:VCALENDAR');
+  if (!S.exams.length && !S.events.length) { toast('Nothing to export yet'); return; }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([L.join('\r\n')], { type: 'text/calendar' }));
+  a.download = 'examflow.ics'; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  toast('Calendar file downloaded (.ics)');
+}
+
+/* ---------- Countdown ---------- */
+function cdHTML(target, cls = 'mid') {
+  return `<div class="cd ${cls}" data-cd="${target.getTime()}">${cdInner(target.getTime())}</div>`;
+}
+function cdInner(ms) {
+  let diff = ms - Date.now();
+  if (diff <= 0) return diff > -3 * 3600e3 ? '<span class="chip acc">In progress</span>' : '<span class="chip muted">Done</span>';
+  const d = Math.floor(diff / DAY); diff -= d * DAY;
+  const h = Math.floor(diff / 36e5); diff -= h * 36e5;
+  const m = Math.floor(diff / 6e4); const s = Math.floor((diff - m * 6e4) / 1000);
+  const p = n => String(n).padStart(2, '0');
+  return `<b>${d}</b><small>d</small><b>${p(h)}</b><small>h</small><b>${p(m)}</b><small>m</small><b>${p(s)}</b><small>s</small>`;
+}
+let lastDay = todayStr();
+setInterval(() => {
+  if (todayStr() !== lastDay) { lastDay = todayStr(); render(); return; }
+  $$('[data-cd]').forEach(el => { el.innerHTML = cdInner(+el.dataset.cd); });
+}, 1000);
+
+/* ---------- Views ---------- */
+const emptyStart = () => `<div class="empty"><h3>Start with your exam timetable</h3>
+  <p>Load the CBSE Class 12 preset, explore with sample progress, or add your own exams.</p>
+  <div class="actions"><button class="btn primary" data-act="preset">Load CBSE Class 12 preset</button>
+  <button class="btn" data-act="sample">Explore with sample data</button><button class="btn ghost" data-act="add-exam">+ Add exam myself</button></div></div>`;
+const tagChip = x => x.tag ? `<span class="chip warn" title="Preset date — verify against the official CBSE date sheet">${x.tag === 'sample' ? 'Sample' : 'Tentative'}</span>` : '';
+
+function viewOverview() {
+  const now = Date.now(), ex = sortedExams(), next = ex.filter(e => examAt(e) > now - 3 * 3600e3);
+  const head = `<div class="head"><div><p class="eyebrow">${fmtDate(todayStr())}</p><h1>Overview</h1></div>
+    <div class="actions"><button class="btn" data-act="add-exam">+ Add exam</button><a class="btn primary" href="#today">Open today’s plan →</a></div></div>`;
+  if (!S.exams.length && !S.subjects.length) return head + emptyStart();
+
+  const allCh = S.subjects.flatMap(s => s.chapters), done = allCh.filter(c => c.done).length;
+  const overall = allCh.length ? Math.round(done / allCh.length * 100) : 0;
+  let hero;
+  if (next.length) {
+    const n = next[0], same = next.filter(e => e.date === n.date).length - 1;
+    hero = `<div class="card main-cd"><p class="eyebrow">Next exam ${same ? `· +${same} more same day` : ''}</p>
+      <h3>${esc(n.subject)} ${tagChip(n)}</h3><div class="muted">${fmtDate(n.date)} · ${fmtTime(n.time)}</div>${cdHTML(examAt(n), 'big')}</div>`;
+  } else hero = `<div class="card main-cd"><p class="eyebrow">Next exam</p><h3>${S.exams.length ? 'All exams are done 🎉' : 'No exams added yet'}</h3><p class="muted">${S.exams.length ? 'Good luck with results.' : 'Add your timetable in My Exams.'}</p></div>`;
+
+  const w = warnings();
+  const events = S.events.filter(e => daysUntil(e.date) >= 0).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 5);
+  return head + `<div class="hero">${hero}
+    <div class="card"><p class="eyebrow">Overall preparation</p><div class="stat-big">${overall}<small>%</small></div>
+      <div class="bar acc"><i style="width:${overall}%"></i></div><div class="muted small">${done} of ${plural(allCh.length, 'chapter')} complete</div>
+      <p class="eyebrow" style="margin-top:20px">Study streak</p><div class="stat-big" style="font-size:36px">${streakNow()}<small> ${streakNow() === 1 ? 'day' : 'days'}</small></div>
+      <div class="muted small">Complete at least one chapter a day to keep it going.</div></div></div>
+  ${w.length ? `<section><h2>Warnings</h2><div class="warn-list">${w.map(x => `<div class="wl ${x.lvl === 'w' ? 'w' : ''}">${x.html}</div>`).join('')}</div></section>` : ''}
+  <section><h2>Every exam</h2><div class="grid g3">${ex.map(e => {
+    const sub = S.subjects.find(s => s.examId === e.id), st = sub ? subjectStats(sub) : null;
+    return `<div class="card ${examAt(e) < now - 3 * 3600e3 ? 'past' : ''}" style="${examAt(e) < now - 3 * 3600e3 ? 'opacity:.5' : ''}"><div style="display:flex;justify-content:space-between;gap:8px"><strong>${esc(e.subject)}</strong>${tagChip(e)}</div>
+      <div class="muted small">${fmtDate(e.date)} · ${fmtTime(e.time)}</div>${cdHTML(examAt(e))}
+      ${st && st.total ? `<div class="bar"><i style="width:${st.pct}%"></i></div><div class="small" style="display:flex;justify-content:space-between"><span class="muted">${st.pct}% · readiness ${st.readiness}</span><span class="chip ${st.cls}">${st.status}</span></div>` : '<div class="muted small" style="margin-top:10px">No chapters tracked yet</div>'}</div>`;
+  }).join('') || '<p class="muted">No exams yet.</p>'}</div></section>
+  <section><h2>Upcoming dates</h2><div class="card rows">${events.map(e => `<div class="row"><span class="date-badge">${fmtShort(e.date)}</span><div class="grow"><div class="t">${esc(e.title)} ${tagChip(e)}</div><div class="muted small">${EVENT_TYPES[e.type] || 'Custom'}</div></div><span class="chip">${daysUntil(e.date) === 0 ? 'Today' : 'in ' + plural(daysUntil(e.date), 'day')}</span></div>`).join('') || '<p class="muted" style="margin:0">No upcoming dates. <a href="#calendar">Add practicals, admit card, pre-boards…</a></p>'}</div></section>`;
+}
+
+function viewToday() {
+  const plan = buildPlan(), today = todayStr();
+  const doneToday = S.subjects.flatMap(s => s.chapters.filter(c => c.done && c.doneAt === today).map(c => ({ s, c })));
+  const totalCh = S.subjects.reduce((n, s) => n + s.chapters.length, 0);
+  const pendingCh = S.subjects.reduce((n, s) => n + s.chapters.filter(c => !c.done).length, 0);
+  const head = `<div class="head"><div><p class="eyebrow">${fmtDate(today)}</p><h1>Today’s plan</h1>
+    <p class="sub">Generated from your exam dates, pending chapters and overdue targets. Tick a task and the plan recalculates.</p></div>
+    <div class="actions"><label class="pref">Study hours today <input type="number" min="1" max="14" id="pref-hours" value="${esc(S.prefs.dailyHours)}"></label>
+    <label class="pref">Revision days before exam <input type="number" min="0" max="7" id="pref-buf" value="${esc(S.prefs.revisionDays)}"></label></div></div>`;
+  if (!S.exams.length && !S.subjects.length) return head + emptyStart();
+  let body;
+  if (!totalCh) body = `<div class="empty"><h3>No chapters yet</h3><p>Add chapters to your subjects so the planner knows what’s left.</p><div class="actions"><a class="btn primary" href="#subjects">Go to Subjects</a></div></div>`;
+  else if (!plan.length) body = `<div class="empty"><h3>${pendingCh ? 'Nothing scheduled' : 'Every chapter is complete 🎉'}</h3><p>${pendingCh ? 'Remaining chapters belong to exams that have already passed.' : 'You’re in revision mode — work through past papers and sample papers.'}</p></div>`;
+  else body = plan.map((t, i) => t.kind === 'revise'
+    ? `<div class="task rev"><span class="n">R</span><div class="grow"><div class="t">Revise ${esc(t.sub.name)} — formulas, key diagrams, one sample paper</div><div class="why">${esc(t.reason)}</div></div></div>`
+    : `<div class="task ${t.od ? 'od' : ''}"><input type="checkbox" data-done="${t.sub.id}|${t.ch.id}" aria-label="Mark ${esc(t.ch.title)} complete"><div class="grow"><div class="t">${esc(t.ch.title)}</div><div class="why"><span class="chip">${esc(t.sub.name)}</span> ${esc(t.reason)}</div></div><span class="n">${String(i + 1).padStart(2, '0')}</span></div>`).join('');
+
+  const rows = S.subjects.map(s => ({ s, st: subjectStats(s) })).sort((a, b) => (a.st.dLeft ?? 9999) - (b.st.dLeft ?? 9999));
+  return head + `<div class="grid g2" style="align-items:start">
+    <section><h2>${plan.filter(t => t.kind === 'chapter').length} tasks · ~${plan.length}h</h2>${body}
+      ${doneToday.length ? `<h2 style="margin-top:26px">Done today (${doneToday.length})</h2>${doneToday.map(({ s, c }) => `<div class="task" style="opacity:.6"><input type="checkbox" checked data-done="${s.id}|${c.id}"><div class="grow"><div class="t" style="text-decoration:line-through">${esc(c.title)}</div><div class="why">${esc(s.name)}</div></div></div>`).join('')}` : ''}
+    </section>
+    <section><h2>Pace by subject</h2><div class="card tablewrap"><table><thead><tr><th>Subject</th><th>Exam in</th><th>Left</th><th>Per day</th><th>Status</th></tr></thead><tbody>
+      ${rows.map(({ s, st }) => `<tr><td>${esc(s.name)}</td><td class="num">${st.dLeft === null ? '—' : st.dLeft < 0 ? 'over' : st.dLeft + 'd'}</td><td class="num">${st.pending}</td><td class="num">${st.need === null ? '—' : st.need.toFixed(1)}</td><td><span class="chip ${st.cls}">${st.status}</span></td></tr>`).join('')}
+    </tbody></table></div>
+    <p class="muted small" style="margin-top:12px">How it works: chapters/day = pending chapters ÷ (days to exam − revision days). Overdue chapters come first, then subjects with nearer exams. One task ≈ one study hour. Last ${esc(S.prefs.revisionDays)} day(s) before an exam become revision days.</p>
+    <div class="card" style="margin-top:14px"><p class="eyebrow">Streak</p><div class="stat-big" style="font-size:36px;margin:0">${streakNow()}<small> ${streakNow() === 1 ? 'day' : 'days'}</small></div></div></section></div>`;
+}
+
+function viewExams() {
+  const ex = sortedExams(), now = Date.now();
+  return `<div class="head"><div><p class="eyebrow">${plural(ex.length, 'exam')}</p><h1>My Exams</h1><p class="sub">Each exam gets its own live countdown. Adding an exam creates a matching subject.</p></div>
+    <div class="actions"><button class="btn" data-act="preset">Load CBSE Class 12 preset</button><button class="btn primary" data-act="add-exam">+ Add exam</button></div></div>
+    ${ex.length ? `<p class="muted small">Preset dates are <span class="chip warn">Tentative</span> — edit them to match the official CBSE date sheet when it is published.</p>
+    <div class="card rows">${ex.map(e => `<div class="row exam-row ${examAt(e) < now - 3 * 3600e3 ? 'past' : ''}">
+      <span class="date-badge">${fmtShort(e.date)}<br><span class="muted">${fmtTime(e.time)}</span></span>
+      <div class="grow"><div class="t">${esc(e.subject)} ${tagChip(e)}</div>${e.notes ? `<div class="muted small">${esc(e.notes)}</div>` : ''}</div>
+      ${cdHTML(examAt(e))}
+      <button class="icon" data-act="edit-exam" data-id="${e.id}" title="Edit">✎</button><button class="icon" data-act="del-exam" data-id="${e.id}" title="Delete">✕</button></div>`).join('')}</div>` : emptyStart()}
+    <div class="actions mobile-only" style="margin-top:24px"><button class="link" data-act="clear-preset">Remove preset / sample data</button> · <button class="link danger" data-act="reset">Reset everything</button></div>`;
+}
+
+function viewSubjects() {
+  const today = todayStr();
+  const subs = [...S.subjects].sort((a, b) => { const ea = examOf(a), eb = examOf(b); return (ea ? ea.date : '9999').localeCompare(eb ? eb.date : '9999'); });
+  return `<div class="head"><div><p class="eyebrow">${plural(subs.length, 'subject')}</p><h1>Subjects</h1><p class="sub">Chapters, target dates and completion — per subject.</p></div>
+    <div class="actions"><button class="btn primary" data-act="add-subject">+ Add subject</button></div></div>
+    ${subs.length ? subs.map(s => {
+      const st = subjectStats(s);
+      return `<div class="card subj"><div class="subj-head"><div><h3>${esc(s.name)} ${tagChip(s)}</h3>
+        <div class="muted small">${st.exam ? `Exam ${fmtDate(st.exam.date)} · ${st.dLeft < 0 ? 'over' : 'in ' + plural(st.dLeft, 'day')}` : 'No exam linked'} · <span class="chip ${st.cls}">${st.status}</span>${st.total ? ` · readiness ${st.readiness}/100` : ''}</div></div>
+        <div style="text-align:right"><div class="pct">${st.pct}%</div><div class="muted small">${st.done}/${st.total} done</div></div></div>
+        <div class="bar"><i style="width:${st.pct}%"></i></div>
+        <div class="actions" style="margin:10px 0 6px"><button class="btn sm" data-act="add-ch" data-id="${s.id}">+ Chapters</button><button class="btn sm ghost" data-act="auto" data-id="${s.id}">Auto-set targets</button><button class="btn sm ghost" data-act="edit-subject" data-id="${s.id}">Edit</button></div>
+        ${s.chapters.map(c => { const od = !c.done && c.target && c.target < today; return `<div class="ch ${c.done ? 'done' : ''}">
+          <input type="checkbox" ${c.done ? 'checked' : ''} data-done="${s.id}|${c.id}" aria-label="Mark ${esc(c.title)} complete">
+          <span class="title">${esc(c.title)}</span>
+          <span class="target ${od ? 'od' : ''}">${c.target ? (od ? 'overdue · ' : 'by ') + fmtShort(c.target) : 'no target'}</span>
+          <button class="icon" data-act="edit-ch" data-id="${s.id}" data-ch="${c.id}" title="Edit">✎</button></div>`; }).join('') || '<p class="muted small">No chapters yet — add them one per line.</p>'}
+      </div>`;
+    }).join('') : `<div class="empty"><h3>No subjects yet</h3><p>Subjects are created automatically when you add exams, or add one here.</p><div class="actions"><button class="btn primary" data-act="add-subject">+ Add subject</button><button class="btn" data-act="preset">Load CBSE Class 12 preset</button></div></div>`}`;
+}
+
+let calCursor = (() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); })();
+function viewCalendar() {
+  const y = calCursor.getFullYear(), m = calCursor.getMonth(), today = todayStr();
+  const start = new Date(y, m, 1 - ((new Date(y, m, 1).getDay() + 6) % 7)); // Monday-first grid
+  const items = {};
+  const add = (d, html) => (items[d] = items[d] || []).push(html);
+  S.exams.forEach(e => add(e.date, `<span class="ev exam" title="${esc(e.subject)} exam">${esc(e.subject)}</span>`));
+  S.events.forEach(e => add(e.date, `<span class="ev ${esc(e.type)}" title="${esc(e.title)}">${esc(e.title)}</span>`));
+  let cells = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d => `<div class="dow">${d}</div>`).join('');
+  for (let i = 0; i < 42; i++) {
+    const d = new Date(start); d.setDate(start.getDate() + i); const ds = dayStr(d);
+    cells += `<div class="day ${d.getMonth() !== m ? 'out' : ''} ${ds === today ? 'today' : ''}"><span class="dn">${d.getDate()}</span>${(items[ds] || []).join('')}</div>`;
+  }
+  const evs = [...S.events].sort((a, b) => a.date.localeCompare(b.date));
+  return `<div class="head"><div><p class="eyebrow">Exams + important dates</p><h1>Calendar</h1></div>
+    <div class="actions"><button class="btn" data-act="ics">Export .ics</button><button class="btn primary" data-act="add-event">+ Add date</button></div></div>
+    <section><div class="cal-head"><button class="btn sm" data-act="cal-prev" aria-label="Previous month">←</button><h2>${calCursor.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })}</h2><button class="btn sm" data-act="cal-next" aria-label="Next month">→</button><button class="btn sm ghost" data-act="cal-today">Today</button></div>
+    <div class="cal">${cells}</div></section>
+    <section><h2>Important dates</h2><div class="card rows">${evs.map(e => `<div class="row" style="${daysUntil(e.date) < 0 ? 'opacity:.5' : ''}"><span class="date-badge">${fmtShort(e.date)}</span><div class="grow"><div class="t">${esc(e.title)} ${tagChip(e)}</div><div class="muted small">${EVENT_TYPES[e.type] || 'Custom'} · ${daysUntil(e.date) < 0 ? 'passed' : daysUntil(e.date) === 0 ? 'today' : 'in ' + plural(daysUntil(e.date), 'day')}</div></div>
+      <button class="icon" data-act="edit-event" data-id="${e.id}" title="Edit">✎</button><button class="icon" data-act="del-event" data-id="${e.id}" title="Delete">✕</button></div>`).join('') || '<p class="muted" style="margin:0">No dates yet. Add practicals, admit card release, pre-boards, result day or anything custom.</p>'}</div></section>`;
+}
+
+/* ---------- Router & events ---------- */
+const VIEWS = { overview: viewOverview, today: viewToday, exams: viewExams, subjects: viewSubjects, calendar: viewCalendar };
+function current() { const v = location.hash.slice(1); return VIEWS[v] ? v : 'overview'; }
+function render() {
+  const v = current();
+  try { $('#view').innerHTML = VIEWS[v](); }
+  catch (err) { console.error(err); $('#view').innerHTML = `<div class="empty"><h3>Something went wrong showing this page</h3><p>Your data is safe. Try another section or reload.</p></div>`; }
+  $$('#nav a').forEach(a => a.classList.toggle('on', a.dataset.v === v));
+}
+window.addEventListener('hashchange', () => { render(); window.scrollTo(0, 0); });
+
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-act]'); if (!b) return;
+  const id = b.dataset.id;
+  switch (b.dataset.act) {
+    case 'preset': loadPreset(false); break;
+    case 'sample': loadPreset(true); break;
+    case 'add-exam': editExam(); break;
+    case 'edit-exam': editExam(id); break;
+    case 'del-exam': delExam(id); break;
+    case 'add-subject': editSubject(); break;
+    case 'edit-subject': editSubject(id); break;
+    case 'add-ch': editChapter(id); break;
+    case 'edit-ch': editChapter(id, b.dataset.ch); break;
+    case 'auto': { const s = S.subjects.find(x => x.id === id); if (s && autoTargets(s)) save('Targets spread evenly before the exam'); break; }
+    case 'add-event': editEvent(); break;
+    case 'edit-event': editEvent(id); break;
+    case 'del-event': if (confirm('Delete this date?')) { S.events = S.events.filter(x => x.id !== id); save('Date deleted'); } break;
+    case 'ics': exportICS(); break;
+    case 'cal-prev': calCursor = new Date(calCursor.getFullYear(), calCursor.getMonth() - 1, 1); render(); break;
+    case 'cal-next': calCursor = new Date(calCursor.getFullYear(), calCursor.getMonth() + 1, 1); render(); break;
+    case 'cal-today': { const d = new Date(); calCursor = new Date(d.getFullYear(), d.getMonth(), 1); render(); break; }
+  }
+});
+document.addEventListener('change', e => {
+  const t = e.target;
+  if (t.dataset.done) { const [s, c] = t.dataset.done.split('|'); setDone(s, c, t.checked); }
+  else if (t.id === 'pref-hours') { S.prefs.dailyHours = clamp(Math.round(+t.value || 6), 1, 14); save('Plan updated'); }
+  else if (t.id === 'pref-buf') { S.prefs.revisionDays = clamp(Math.round(+t.value || 0), 0, 7); save('Plan updated'); }
+});
+function resetAll() { if (confirm('Delete ALL exams, subjects, chapters and dates from this browser? This cannot be undone.')) { S = blank(); save('Everything reset'); } }
+$('#btn-clear-preset').onclick = clearPreset;
+$('#btn-reset').onclick = resetAll;
+document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (!b) return; if (b.dataset.act === 'clear-preset') clearPreset(); if (b.dataset.act === 'reset') resetAll(); });
+window.addEventListener('storage', e => { if (e.key === KEY) { S = load(); render(); } });
+
+render();
