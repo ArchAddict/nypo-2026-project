@@ -25,7 +25,7 @@ const EVENT_TYPES = { practical: 'Practicals', admit: 'Admit card release', preb
 
 /* ---------- State & persistence ---------- */
 const blank = () => ({ exams: [], subjects: [], events: [], todos: {}, recurring: [], prefs: { dailyHours: 6, revisionDays: 2 }, streak: { lastDay: null, count: 0 } });
-const cleanTodo = t => ({ id: String(t.id), title: String(t.title).slice(0, 120), subject: String(t.subject || 'General'), kind: t.kind === 'check' ? 'check' : 'qty', unit: String(t.unit || ''), target: Math.max(1, Math.round(+t.target || 1)), done: Math.max(0, Math.round(+t.done || 0)), recurringId: t.recurringId || null, deleted: !!t.deleted });
+const cleanTodo = t => ({ id: String(t.id), title: String(t.title).slice(0, 120), subject: String(t.subject || 'General'), kind: t.kind === 'check' ? 'check' : 'qty', unit: String(t.unit || ''), target: Math.max(1, Math.round(+t.target || 1)), done: Math.max(0, Math.round(+t.done || 0)), recurringId: t.recurringId || null, deleted: !!t.deleted, ...(t.goal ? { goal: true } : {}) });
 const visible = l => (l || []).filter(t => !t.deleted);
 
 function load() {
@@ -249,6 +249,9 @@ $('#modal-form').addEventListener('submit', e => {
   e.preventDefault();
   const data = Object.fromEntries(new FormData(e.target).entries());
   for (const k in data) data[k] = String(data[k]).trim();
+  // a required field containing only spaces passes the browser check but would be saved empty (and dropped on reload)
+  const blankReq = $$('#modal-body [required]').find(el => !data[el.name]);
+  if (blankReq) { toast(`${$(`label[for="${blankReq.id}"]`)?.textContent || 'This field'} can’t be empty`); blankReq.focus(); return; }
   if (modalHandler && modalHandler(data) === false) return;
   $('#modal').close();
 });
@@ -385,7 +388,7 @@ function cdInner(ms) {
 }
 let lastDay = todayStr();
 setInterval(() => {
-  if (todayStr() !== lastDay) { lastDay = todayStr(); render(); notify(); return; }
+  if (todayStr() !== lastDay) { if (targetsDay === lastDay) targetsDay = todayStr(); lastDay = todayStr(); render(); notify(); return; }
   $$('[data-cd]').forEach(el => { el.innerHTML = cdInner(+el.dataset.cd); });
 }, 1000);
 
@@ -774,7 +777,7 @@ function pointsSummary() {
 
 function viewProfile() {
   const p = S.profile || {}, pts = pointsSummary();
-  return `<div class="head"><div><p class="eyebrow">Account &amp; social</p><h1>Profile</h1></div><div class="actions"><button class="btn" data-act="onb-edit">Edit profile</button></div></div>
+  return `<div class="head"><div><p class="eyebrow">Account</p><h1>Profile</h1></div><div class="actions"><button class="btn" data-act="onb-edit">Edit profile</button></div></div>
   <div class="grid g2" style="align-items:start"><section>
     <div class="card"><div class="row" style="border:0;padding-top:0">${avatarHTML(p, 56)}<div class="grow"><div class="t" style="font-size:20px">${esc(p.name || 'Student')}</div><div class="muted">${esc(p.board || '')} Class ${esc(p.cls || '')} · ${esc(p.year || '')}</div></div></div>
     <div class="muted small">Subjects: ${esc((p.subjects || []).join(', ') || '—')} · Daily goal: ${esc(p.goal || 0)} problems</div></div>
@@ -1123,10 +1126,10 @@ document.addEventListener('change', e => {
   if (t.dataset.done) { const [s, c] = t.dataset.done.split('|'); setDone(s, c, t.checked); }
   else if (t.dataset.todoCheck) setQty(t.dataset.todoCheck, t.checked ? 1 : 0);
   else if (t.dataset.todoQty) setQty(t.dataset.todoQty, t.value);
-  else if (t.id === 'pref-hours') { S.prefs.dailyHours = clamp(Math.round(+t.value || 6), 1, 14); save('Plan updated'); }
+  else if (t.id === 'pref-hours') { S.prefs.dailyHours = t.value.trim() === '' || isNaN(+t.value) ? 6 : clamp(Math.round(+t.value), 1, 14); save('Plan updated'); }
   else if (t.id === 'pref-buf') { S.prefs.revisionDays = clamp(Math.round(+t.value || 0), 0, 7); save('Plan updated'); }
 });
-function resetAll() { if (confirm('Delete ALL exams, subjects, chapters and dates from this browser? This cannot be undone.')) { S = blank(); save('Everything reset'); } }
+function resetAll() { if (confirm('Delete ALL exams, subjects, chapters and dates from this browser? This cannot be undone.')) { S = blank(); onb = null; Object.assign(AS, { log: [], pending: null, clarify: null, draft: '' }); save('Everything reset'); } }
 document.addEventListener('submit', e => {
   if (e.target.id !== 'as-form') return;
   e.preventDefault();
