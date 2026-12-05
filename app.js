@@ -649,7 +649,7 @@ function viewHome() {
     <p class="muted small">Handles subjects with no chapters, exams that have passed, finished syllabuses and multiple exams on the same day.</p></div>
     <div class="card lp-board"><p class="eyebrow">Priority order</p>${[['Overdue chapters', 'oldest first'], ['Chapters due today', 'target date = today'], ['Each subject’s daily quota', 'pending ÷ days left'], ['Revision', 'last 2 days before an exam']].map(([t, p], i) => `<div class="row"><span class="feat-n">0${i + 1}</span><span class="grow">${t}</span><span class="muted small">${p}</span></div>`).join('')}</div></section>
   <section class="lp-cta"><h2>Board exams are a timeline. Start planning it.</h2><a class="btn primary lg" href="#onboard">Create your plan</a></section>
-  <footer class="lp-foot"><div class="logo" style="font-size:18px">EXAM<span>FLOW</span></div><span class="muted small">Built for NYPO 2026 · Senior Track. Preset exam dates are tentative; always check your board’s official date sheet.</span><a class="link" href="https://github.com/ArchAddict/nypo-2026-project">Source on GitHub</a></footer></div>`;
+  <footer class="lp-foot"><div class="logo" style="font-size:18px">EXAM<span>FLOW</span></div><span class="muted small">Built for NYPO 2026 · Senior Track. CBSE 2027 preset dates are from the date sheet released on 6 Nov 2026. Always verify on cbse.gov.in.</span><a class="link" href="https://github.com/ArchAddict/nypo-2026-project">Source on GitHub</a></footer></div>`;
 }
 
 function viewSignin() {
