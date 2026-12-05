@@ -40,6 +40,7 @@ function load() {
       events: (Array.isArray(s.events) ? s.events : []).filter(e => e && e.id && e.title && isDay(e.date)),
       todos: Object.fromEntries(Object.entries(s.todos && typeof s.todos === 'object' ? s.todos : {}).filter(([d, l]) => isDay(d) && Array.isArray(l)).map(([d, l]) => [d, l.filter(t => t && t.id && t.title).map(cleanTodo)])),
       recurring: (Array.isArray(s.recurring) ? s.recurring : []).filter(t => t && t.id && t.title).map(cleanTodo),
+      profile: s.profile && typeof s.profile === 'object' && s.profile.name ? { ...s.profile, subjects: Array.isArray(s.profile.subjects) ? s.profile.subjects.map(String) : [] } : null,
       prefs: { ...b.prefs, ...(s.prefs && typeof s.prefs === 'object' ? s.prefs : {}) },
       streak: { ...b.streak, ...(s.streak && typeof s.streak === 'object' ? s.streak : {}) }
     };
@@ -178,10 +179,12 @@ const CBSE_EVENTS = [
   { type: 'result', title: 'Result day (expected)', date: '2027-05-13' }
 ];
 
-function loadPreset(withSample) {
+function loadPreset(withSample, only, silent) {
   const tag = withSample ? 'sample' : 'preset';
   const today = todayStr();
+  const want = only ? only.map(x => x.toLowerCase()) : null;
   CBSE.forEach(p => {
+    if (want && !want.includes(p.subject.toLowerCase())) return;
     if (S.exams.some(e => e.subject.toLowerCase() === p.subject.toLowerCase() && e.date === p.date)) return;
     const exam = { id: uid(), subject: p.subject, date: p.date, time: '10:30', notes: 'CBSE Class 12 — tentative, check official date sheet', tag };
     S.exams.push(exam);
@@ -195,6 +198,7 @@ function loadPreset(withSample) {
     }
   });
   CBSE_EVENTS.forEach(ev => { if (!S.events.some(e => e.title === ev.title)) S.events.push({ id: uid(), ...ev, tag }); });
+  if (silent) return;
   save(withSample ? 'Sample data loaded — remove it any time from the sidebar' : 'CBSE Class 12 preset loaded (tentative dates)');
 }
 
@@ -602,9 +606,159 @@ function viewTargets() {
     </section></div>`;
 }
 
+/* ---------- Profile, landing, onboarding ---------- */
+const BOARDS = ['CBSE', 'CISCE (ISC)', 'State board', 'IB', 'Other'];
+const SUBJECT_CHOICES = ['Physics', 'Chemistry', 'Mathematics', 'Biology', 'English Core', 'Computer Science', 'Accountancy', 'Economics', 'Business Studies', 'Physical Education'];
+const initials = n => String(n || '?').trim().split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase();
+const avatarHTML = (p, size = 36) => `<span class="avatar" style="width:${size}px;height:${size}px;font-size:${size * .4}px;background:${esc(p?.color || '#e0793a')}">${esc(p?.emoji || initials(p?.name))}</span>`;
+
+function viewHome() {
+  const preview = `<div class="pv"><div class="pv-bar"><i></i><i></i><i></i><span>examflow · Today</span></div><div class="pv-body">
+    <div class="pv-card big"><p class="eyebrow">Next exam</p><div class="pv-h">Physics</div><div class="cd" style="font-size:34px;margin-top:10px"><b style="color:var(--acc)">77</b><small>d</small><b style="color:var(--acc)">20</b><small>h</small><b style="color:var(--acc)">14</b><small>m</small></div></div>
+    <div class="pv-card"><p class="eyebrow">Today’s plan</p>${['Electrochemistry · overdue', 'Matrices · exam in 94 days', 'Moving Charges · 0.2 ch/day'].map((t, i) => `<div class="pv-row"><span class="pv-ck ${i === 0 ? 'on' : ''}"></span>${t}</div>`).join('')}</div>
+    <div class="pv-card"><p class="eyebrow">Daily targets · 60%</p>${[['Physics problems', 8, 10], ['Chemistry problems', 3, 5], ['Maths problems', 1, 5]].map(([t, d, n]) => `<div class="pv-row" style="display:block">${t} <span class="muted">${d}/${n}</span><div class="bar" style="margin:6px 0 0;height:4px"><i style="width:${d / n * 100}%"></i></div></div>`).join('')}</div>
+  </div><p class="pv-note">Product preview with example data</p></div>`;
+  const feat = (n, h, p) => `<div class="feat"><span class="feat-n">${n}</span><h3>${h}</h3><p>${p}</p></div>`;
+  return `<div class="landing">
+  <header class="lp-nav"><div class="logo">EXAM<span>FLOW</span></div><div class="actions"><a class="btn ghost" href="#signin">Sign in</a><a class="btn primary" href="#onboard">Get started</a></div></header>
+  <section class="lp-hero"><div><p class="eyebrow">For Class 11–12 board students</p>
+    <h1>Your exams.<br>Your plan.<br><em>Your progress.</em></h1>
+    <p class="lp-lede">EXAMFLOW keeps your board timetable, syllabus and daily work in one place. It counts down to every paper, tracks every chapter, and tells you exactly what to study today.</p>
+    <div class="actions"><a class="btn primary lg" href="#onboard">Get started — it’s free</a><a class="btn lg" href="#signin">Sign in</a></div>
+    <p class="muted small">No ads. Your study data stays on your device.</p></div>${preview}</section>
+  <section class="lp-feats">
+    ${feat('01', 'Exam tracking', 'Add papers or load the CBSE Class 12 preset. Every exam gets a live countdown, and you are warned about back-to-back and same-day papers.')}
+    ${feat('02', 'Preparation planning', 'Chapters by subject, with target dates, completion percentages and readiness scores. Overdue chapters are never hidden.')}
+    ${feat('03', 'A plan for today', 'A transparent rule-based planner weighs exam nearness, pending chapters and overdue targets, then rebuilds the moment you tick something off.')}
+    ${feat('04', 'Daily targets', 'Measurable goals like “20 Physics problems”, recurring daily goals and a 7-day history, so effort is visible, not guessed.')}
+  </section>
+  <section class="lp-social"><div><p class="eyebrow">Coming soon</p><h2>Study with friends, compete on effort</h2>
+    <p class="lp-lede">Friends, private study groups and leaderboards ranked by points from completed work: chapters, finished targets, mock tests. Points come from finished tasks, not from typing numbers into a counter.</p>
+    <p class="muted small">Social features need online accounts, which are not live yet. Until they are, EXAMFLOW scores your own progress on this device.</p></div>
+    <div class="card lp-board"><p class="eyebrow">How points work</p>${[['Complete a chapter', 20], ['Complete a daily task', 10], ['Every 10 problems in a completed task', 10], ['Reach your daily problem goal', 25], ['Complete a mock test', 30]].map(([t, p]) => `<div class="row"><span class="grow">${t}</span><span class="chip acc">+${p}</span></div>`).join('')}</div></section>
+  <section class="lp-cta"><h2>Board exams are a timeline. Start planning it.</h2><a class="btn primary lg" href="#onboard">Create your plan</a></section>
+  <footer class="lp-foot"><div class="logo" style="font-size:18px">EXAM<span>FLOW</span></div><span class="muted small">Built for NYPO 2026 · Senior Track. Preset exam dates are tentative; always check your board’s official date sheet.</span><a class="link" href="https://github.com/ArchAddict/nypo-2026-project">Source on GitHub</a></footer></div>`;
+}
+
+function viewSignin() {
+  return `<div class="landing"><header class="lp-nav"><a class="logo" href="#home" style="text-decoration:none">EXAM<span>FLOW</span></a></header>
+  <div class="card onb"><p class="eyebrow">Sign in</p><h2>Online accounts aren’t live yet</h2>
+  <p class="muted">Cloud sign-in (for friends, groups and leaderboards) is not connected in this version. Everything you create is saved in this browser and works fully offline.</p>
+  <div class="actions" style="margin-top:18px">${S.profile ? '<a class="btn primary" href="#overview">Continue on this device</a>' : '<a class="btn primary" href="#onboard">Set up on this device</a>'}<a class="btn ghost" href="#home">Back</a></div></div></div>`;
+}
+
+let onb = null;
+function startOnb() {
+  const p = S.profile || {};
+  onb = { step: 0, name: p.name || '', username: p.username || '', board: p.board || 'CBSE', cls: p.cls || '12', year: p.year || '2027', subjects: p.subjects || ['Physics', 'Chemistry', 'Mathematics', 'English Core'], goal: p.goal ?? 20, emoji: p.emoji || '', color: p.color || '#e0793a', preset: !p.onboarded, editing: !!p.onboarded };
+}
+function viewOnboard() {
+  if (!onb) startOnb();
+  const o = onb, steps = ['You', 'Board', 'Subjects', 'Goals'];
+  const dots = `<div class="onb-steps">${steps.map((s, i) => `<span class="${i === o.step ? 'on' : i < o.step ? 'done' : ''}">${i + 1}. ${s}</span>`).join('')}</div>`;
+  let body = '';
+  if (o.step === 0) body = `<h2>What should we call you?</h2>
+    <div class="field"><label for="o-name">Display name</label><input id="o-name" type="text" maxlength="40" value="${esc(o.name)}" placeholder="e.g. Aanya Sharma"></div>
+    <div class="field"><label for="o-user">Username</label><input id="o-user" type="text" maxlength="20" value="${esc(o.username)}" placeholder="aanya_s"><span class="hint">3–20 letters, numbers or _. This will be your handle when friends go live.</span></div>`;
+  else if (o.step === 1) body = `<h2>Your board and class</h2>
+    <div class="field"><label for="o-board">Board</label><select id="o-board">${BOARDS.map(b => `<option ${b === o.board ? 'selected' : ''}>${b}</option>`).join('')}</select></div>
+    <div class="grid g2"><div class="field"><label for="o-cls">Class</label><select id="o-cls">${['11', '12'].map(c => `<option ${c === o.cls ? 'selected' : ''}>${c}</option>`).join('')}</select></div>
+    <div class="field"><label for="o-year">Exam year</label><select id="o-year">${['2026', '2027', '2028'].map(y => `<option ${y === o.year ? 'selected' : ''}>${y}</option>`).join('')}</select></div></div>`;
+  else if (o.step === 2) body = `<h2>Which subjects are you taking?</h2><div class="pick">${SUBJECT_CHOICES.map(s => `<label class="pill ${o.subjects.includes(s) ? 'on' : ''}"><input type="checkbox" data-onb-sub="${esc(s)}" ${o.subjects.includes(s) ? 'checked' : ''}>${esc(s)}</label>`).join('')}</div>
+    <div class="field" style="margin-top:14px"><label for="o-custom">Other subjects (comma-separated, optional)</label><input id="o-custom" type="text" maxlength="120" placeholder="e.g. Psychology, Hindi Core"></div>
+    ${o.editing ? '' : `<label class="pref" style="margin-top:6px"><input type="checkbox" id="o-preset" ${o.preset ? 'checked' : ''}> Add tentative CBSE Class 12 exam dates and NCERT chapters for matching subjects</label>`}`;
+  else body = `<h2>Daily goal and avatar</h2>
+    <div class="field"><label for="o-goal">Daily problem-solving goal</label><input id="o-goal" type="number" min="0" max="300" value="${esc(o.goal)}"><span class="hint">Becomes a recurring daily target. Set 0 to skip.</span></div>
+    <div class="field"><label>Avatar (optional)</label><div class="pick">${['', '📘', '⚛️', '🧪', '📐', '🧠', '🚀', '🌱'].map(e => `<button type="button" class="pill ${o.emoji === e ? 'on' : ''}" data-onb-emoji="${e}">${e || initials(o.name) || 'Aa'}</button>`).join('')}</div>
+    <div class="pick" style="margin-top:8px">${['#e0793a', '#b5cc5a', '#8fb7c9', '#c9a38f', '#e3b341'].map(c => `<button type="button" class="swatch ${o.color === c ? 'on' : ''}" style="background:${c}" data-onb-color="${c}" aria-label="Colour ${c}"></button>`).join('')}</div></div>
+    <div class="row" style="border:0">${avatarHTML({ name: o.name, emoji: o.emoji, color: o.color }, 44)}<div><div class="t">${esc(o.name || 'You')}</div><div class="muted small">@${esc(o.username || 'username')}</div></div></div>`;
+  return `<div class="landing"><header class="lp-nav"><a class="logo" href="#home" style="text-decoration:none">EXAM<span>FLOW</span></a>${o.editing ? '<a class="btn ghost" href="#profile">Cancel</a>' : ''}</header>
+    <div class="card onb">${dots}${body}<p class="onb-err" id="onb-err"></p>
+    <div class="modal-actions">${o.step ? '<button class="btn ghost" data-act="onb-back">Back</button>' : ''}<span class="grow"></span>${o.step >= 2 ? '<button class="btn ghost" data-act="onb-skip">Skip</button>' : ''}<button class="btn primary" data-act="onb-next">${o.step === 3 ? (o.editing ? 'Save profile' : 'Finish setup') : 'Continue'}</button></div></div></div>`;
+}
+function onbCollect() {
+  const o = onb, v = id => { const el = $('#' + id); return el ? el.value.trim() : null; };
+  if (o.step === 0) { o.name = v('o-name'); o.username = v('o-user').toLowerCase(); }
+  if (o.step === 1) { o.board = v('o-board'); o.cls = v('o-cls'); o.year = v('o-year'); }
+  if (o.step === 2) { const c = (v('o-custom') || '').split(',').map(s => s.trim()).filter(Boolean).slice(0, 8); c.forEach(s => { if (!o.subjects.includes(s)) o.subjects.push(s.slice(0, 40)); }); const pr = $('#o-preset'); if (pr) o.preset = pr.checked; }
+  if (o.step === 3) { const g = v('o-goal'); o.goal = clamp(Math.round(+g || 0), 0, 300); }
+}
+function onbNext(skip) {
+  if (!skip) onbCollect();
+  const o = onb;
+  if (o.step === 0) {
+    if (o.name.length < 2) return onbErr('Enter a display name (at least 2 characters).');
+    if (!/^[a-z0-9_]{3,20}$/.test(o.username)) return onbErr('Username must be 3–20 characters: letters, numbers or _.');
+  }
+  if (o.step < 3) { o.step++; render(); return; }
+  finishOnb();
+}
+function onbErr(m) { const e = $('#onb-err'); if (e) e.textContent = m; }
+function finishOnb() {
+  const o = onb, first = !o.editing;
+  S.profile = { name: o.name, username: o.username, board: o.board, cls: o.cls, year: o.year, subjects: o.subjects, goal: o.goal, emoji: o.emoji, color: o.color, onboarded: true, createdAt: S.profile?.createdAt || todayStr() };
+  o.subjects.forEach(name => { if (!S.subjects.some(s => s.name.toLowerCase() === name.toLowerCase())) S.subjects.push({ id: uid(), name, examId: null, chapters: [] }); });
+  if (first && o.preset) loadPreset(false, o.subjects, true);
+  // daily goal -> recurring target
+  const goalRec = S.recurring.find(r => r.goal);
+  if (o.goal > 0) { if (goalRec) Object.assign(goalRec, { target: o.goal, title: `Solve ${o.goal} problems` }); else S.recurring.push({ ...cleanTodo({ id: uid(), title: `Solve ${o.goal} problems`, subject: 'General', kind: 'qty', unit: 'problems', target: o.goal }), goal: true }); }
+  else if (goalRec) S.recurring = S.recurring.filter(r => r !== goalRec);
+  onb = null;
+  location.hash = '#overview';
+  save(first ? `Welcome, ${S.profile.name.split(' ')[0]}! Your plan is ready.` : 'Profile saved');
+}
+
+/* ---------- Points (computed from completed work; no counters, no duplicates) ----------
+   Points are derived from the saved state each time, so re-submitting or toggling can never
+   double-count. Partial counts earn nothing: only completed tasks score. */
+function pointsLedger() {
+  const L = [];
+  S.subjects.forEach(s => s.chapters.forEach(c => { if (c.done && c.doneAt) L.push({ day: c.doneAt, pts: 20, what: `Chapter: ${c.title}` }); }));
+  Object.entries(S.todos).forEach(([day, list]) => {
+    let probs = 0;
+    visible(list).forEach(t => {
+      if (t.done < t.target) return;
+      const mock = /mock/i.test(t.title);
+      L.push({ day, pts: mock ? 30 : 10, what: `${mock ? 'Mock test' : 'Task'}: ${t.title}` });
+      if (t.kind === 'qty' && /problem|question/i.test(t.unit)) { probs += t.target; const b = Math.floor(t.target / 10) * 10; if (b) L.push({ day, pts: b, what: `${t.target} problems solved` }); }
+    });
+    const goal = +(S.profile?.goal || 0);
+    if (goal && probs >= goal) L.push({ day, pts: 25, what: 'Daily problem goal reached' });
+  });
+  return L;
+}
+function pointsSummary() {
+  const L = pointsLedger(), t = todayStr(), wk = addDays(t, -6);
+  const sum = f => L.filter(f).reduce((n, x) => n + x.pts, 0);
+  return { day: sum(x => x.day === t), week: sum(x => x.day >= wk && x.day <= t), all: sum(() => true), recent: L.filter(x => x.day >= wk).sort((a, b) => b.day.localeCompare(a.day)).slice(0, 12) };
+}
+
+function viewProfile() {
+  const p = S.profile || {}, pts = pointsSummary();
+  return `<div class="head"><div><p class="eyebrow">Account &amp; social</p><h1>Profile</h1></div><div class="actions"><button class="btn" data-act="onb-edit">Edit profile</button></div></div>
+  <div class="grid g2" style="align-items:start"><section>
+    <div class="card"><div class="row" style="border:0;padding-top:0">${avatarHTML(p, 56)}<div class="grow"><div class="t" style="font-size:20px">${esc(p.name || 'Student')}</div><div class="muted">@${esc(p.username || '—')} · ${esc(p.board || '')} Class ${esc(p.cls || '')} · ${esc(p.year || '')}</div></div></div>
+    <div class="muted small">Subjects: ${esc((p.subjects || []).join(', ') || '—')} · Daily goal: ${esc(p.goal || 0)} problems</div></div>
+    <h2 style="margin-top:24px">Your points</h2><div class="grid" style="grid-template-columns:repeat(3,1fr)">${[['Today', pts.day], ['This week', pts.week], ['All time', pts.all]].map(([l, v]) => `<div class="card"><p class="eyebrow">${l}</p><div class="stat-big" style="font-size:38px;margin:0">${v}</div></div>`).join('')}</div>
+    <div class="card rows" style="margin-top:14px">${pts.recent.map(x => `<div class="row"><span class="date-badge">${fmtShort(x.day)}</span><span class="grow small">${esc(x.what)}</span><span class="chip acc">+${x.pts}</span></div>`).join('') || '<p class="muted" style="margin:0">Complete a chapter or a daily target to earn points.</p>'}</div>
+    <p class="muted small">Points come only from completed work: chapter +20, finished task +10, every 10 problems in a finished task +10, daily goal +25, mock test +30. They are recalculated from your data, so nothing counts twice.</p>
+  </section><section>
+    <div class="card"><p class="eyebrow">Friends · Study groups · Leaderboards</p><h2>Not available yet</h2>
+    <p class="muted">These need online accounts so that friends can see each other’s scores. Cloud accounts are not connected in this version, so there are no friends, groups or rankings to show, and we won’t show made-up ones.</p>
+    <p class="muted small">Planned: search by username, friend requests and invite links, private groups with invite codes, and daily, weekly, all-time, friends and group rankings using the points on the left, validated on the server.</p></div>
+    <div class="card" style="margin-top:14px"><p class="eyebrow">Your data</p><p class="muted small" style="margin-top:0">Stored only in this browser. Nothing is uploaded.</p><div class="actions"><button class="btn sm ghost" data-act="clear-preset">Remove preset / sample data</button><button class="btn sm ghost danger" data-act="reset">Reset everything</button></div></div>
+  </section></div>`;
+}
+
 /* ---------- Router & events ---------- */
-const VIEWS = { overview: viewOverview, today: viewToday, targets: viewTargets, exams: viewExams, subjects: viewSubjects, calendar: viewCalendar };
-function current() { const v = location.hash.slice(1); return VIEWS[v] ? v : 'overview'; }
+const VIEWS = { overview: viewOverview, today: viewToday, targets: viewTargets, exams: viewExams, subjects: viewSubjects, calendar: viewCalendar, profile: viewProfile, home: viewHome, signin: viewSignin, onboard: viewOnboard };
+const PUBLIC = ['home', 'signin', 'onboard'];
+function current() {
+  const v = location.hash.slice(1);
+  if (PUBLIC.includes(v)) return v;
+  if (!S.profile) return 'home'; // not set up yet → public landing page
+  return VIEWS[v] ? v : 'overview';
+}
 function render() {
   const v = current();
   // Roll over to a fresh daily target list (from recurring goals); earlier days stay as history.
@@ -614,6 +768,8 @@ function render() {
   try { $('#view').innerHTML = VIEWS[v](); }
   catch (err) { console.error(err); $('#view').innerHTML = `<div class="empty"><h3>Something went wrong showing this page</h3><p>Your data is safe. Try another section or reload.</p></div>`; }
   $$('#nav a').forEach(a => a.classList.toggle('on', a.dataset.v === v));
+  document.body.classList.toggle('public', PUBLIC.includes(v));
+  const me = $('#me'); if (me) me.innerHTML = S.profile ? `<a href="#profile" class="me">${avatarHTML(S.profile, 30)}<span><b>${esc(S.profile.name)}</b><br><span class="muted">@${esc(S.profile.username || '')}</span></span></a>` : '';
 }
 window.addEventListener('hashchange', () => { render(); window.scrollTo(0, 0); });
 
@@ -637,6 +793,10 @@ document.addEventListener('click', e => {
     case 'ics': exportICS(); break;
     case 'cal-prev': calCursor = new Date(calCursor.getFullYear(), calCursor.getMonth() - 1, 1); render(); break;
     case 'cal-next': calCursor = new Date(calCursor.getFullYear(), calCursor.getMonth() + 1, 1); render(); break;
+    case 'onb-next': onbNext(false); break;
+    case 'onb-skip': onbNext(true); break;
+    case 'onb-back': onbCollect(); onb.step = Math.max(0, onb.step - 1); render(); break;
+    case 'onb-edit': startOnb(); location.hash = '#onboard'; break;
     case 'todo-add': editTodo(); break;
     case 'todo-edit': editTodo(id); break;
     case 'todo-inc': case 'todo-dec': { const t = ensureDay(targetsDay).find(x => x.id === id); if (t) setQty(id, t.done + (b.dataset.act === 'todo-inc' ? 1 : -1)); break; }
@@ -665,7 +825,16 @@ document.addEventListener('change', e => {
 function resetAll() { if (confirm('Delete ALL exams, subjects, chapters and dates from this browser? This cannot be undone.')) { S = blank(); save('Everything reset'); } }
 $('#btn-clear-preset').onclick = clearPreset;
 $('#btn-reset').onclick = resetAll;
-document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (!b) return; if (b.dataset.act === 'clear-preset') clearPreset(); if (b.dataset.act === 'reset') resetAll(); });
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-act]'); if (b) { if (b.dataset.act === 'clear-preset') clearPreset(); if (b.dataset.act === 'reset') resetAll(); }
+  const em = e.target.closest('[data-onb-emoji]'), co = e.target.closest('[data-onb-color]');
+  if ((em || co) && onb) { onbCollect(); if (em) onb.emoji = em.dataset.onbEmoji; if (co) onb.color = co.dataset.onbColor; render(); }
+});
+document.addEventListener('change', e => {
+  const s = e.target.dataset.onbSub; if (s === undefined || !onb) return;
+  onb.subjects = e.target.checked ? [...new Set([...onb.subjects, s])] : onb.subjects.filter(x => x !== s);
+  e.target.closest('.pill').classList.toggle('on', e.target.checked);
+});
 window.addEventListener('storage', e => { if (e.key === KEY) { S = load(); render(); } });
 
 render();
