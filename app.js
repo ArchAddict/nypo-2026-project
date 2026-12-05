@@ -164,29 +164,40 @@ function autoTargets(sub, from) {
   return true;
 }
 
-/* ---------- CBSE Class 12 preset (dates tentative) ---------- */
+/* ---------- CBSE Class 12 preset ----------
+   Dates: CBSE Class 12 date sheet for 2027, released 6 Nov 2026 (Feb 16 – Apr 9 2027, all papers 10:30 AM),
+   as reported by multiple outlets. Students are told to verify on cbse.gov.in. Chapters: NCERT (rationalised). */
+const CBSE_NOTE = 'CBSE 2027 date sheet (released 6 Nov 2026). Verify on cbse.gov.in';
 const CBSE = [
-  { subject: 'Physics', date: '2027-02-21', ch: ['Electric Charges and Fields', 'Electrostatic Potential and Capacitance', 'Current Electricity', 'Moving Charges and Magnetism', 'Magnetism and Matter', 'Electromagnetic Induction', 'Alternating Current', 'Electromagnetic Waves', 'Ray Optics and Optical Instruments', 'Wave Optics', 'Dual Nature of Radiation and Matter', 'Atoms', 'Nuclei', 'Semiconductor Electronics'] },
-  { subject: 'Chemistry', date: '2027-02-28', ch: ['Solutions', 'Electrochemistry', 'Chemical Kinetics', 'The d- and f-Block Elements', 'Coordination Compounds', 'Haloalkanes and Haloarenes', 'Alcohols, Phenols and Ethers', 'Aldehydes, Ketones and Carboxylic Acids', 'Amines', 'Biomolecules'] },
+  { subject: 'Physics', date: '2027-02-16', ch: ['Electric Charges and Fields', 'Electrostatic Potential and Capacitance', 'Current Electricity', 'Moving Charges and Magnetism', 'Magnetism and Matter', 'Electromagnetic Induction', 'Alternating Current', 'Electromagnetic Waves', 'Ray Optics and Optical Instruments', 'Wave Optics', 'Dual Nature of Radiation and Matter', 'Atoms', 'Nuclei', 'Semiconductor Electronics'] },
+  { subject: 'Chemistry', date: '2027-02-27', ch: ['Solutions', 'Electrochemistry', 'Chemical Kinetics', 'The d- and f-Block Elements', 'Coordination Compounds', 'Haloalkanes and Haloarenes', 'Alcohols, Phenols and Ethers', 'Aldehydes, Ketones and Carboxylic Acids', 'Amines', 'Biomolecules'] },
   { subject: 'Mathematics', date: '2027-03-09', ch: ['Relations and Functions', 'Inverse Trigonometric Functions', 'Matrices', 'Determinants', 'Continuity and Differentiability', 'Application of Derivatives', 'Integrals', 'Application of Integrals', 'Differential Equations', 'Vector Algebra', 'Three Dimensional Geometry', 'Linear Programming', 'Probability'] },
-  { subject: 'English Core', date: '2027-03-12', ch: ['Reading comprehension practice', 'Writing skills — notice, invitation, letter, article', 'Flamingo — prose', 'Flamingo — poetry', 'Vistas — supplementary reader'] },
-  { subject: 'Computer Science', date: '2027-03-25', ch: ['Python revision tour', 'Functions', 'Exception handling', 'File handling', 'Data structures — stack', 'Computer networks', 'Database concepts', 'Structured Query Language (SQL)', 'Interface of Python with SQL'] }
+  { subject: 'English Core', date: '2027-03-05', ch: ['Reading comprehension practice', 'Writing skills — notice, invitation, letter, article', 'Flamingo — prose', 'Flamingo — poetry', 'Vistas — supplementary reader'] },
+  { subject: 'Computer Science', date: '2027-03-31', ch: ['Python revision tour', 'Functions', 'Exception handling', 'File handling', 'Data structures — stack', 'Computer networks', 'Database concepts', 'Structured Query Language (SQL)', 'Interface of Python with SQL'] },
+  { subject: 'Biology', date: '2027-03-25', ch: ['Sexual Reproduction in Flowering Plants', 'Human Reproduction', 'Reproductive Health', 'Principles of Inheritance and Variation', 'Molecular Basis of Inheritance', 'Evolution', 'Human Health and Disease', 'Microbes in Human Welfare', 'Biotechnology: Principles and Processes', 'Biotechnology and its Applications', 'Organisms and Populations', 'Ecosystem', 'Biodiversity and Conservation'] },
+  { subject: 'Accountancy', date: '2027-02-23', ch: [] },
+  { subject: 'Psychology', date: '2027-03-02', ch: [] },
+  { subject: 'Economics', date: '2027-03-16', ch: [] },
+  { subject: 'Business Studies', date: '2027-04-01', ch: [] }
 ];
-const CBSE_EVENTS = [
-  { type: 'preboard', title: 'School pre-board exams begin', date: '2027-01-05' },
-  { type: 'practical', title: 'Practical exams begin', date: '2027-01-18' },
-  { type: 'admit', title: 'Admit card release (expected)', date: '2027-02-05' },
-  { type: 'result', title: 'Result day (expected)', date: '2027-05-13' }
+const CBSE_DEFAULT = ['Physics', 'Chemistry', 'Mathematics', 'English Core', 'Computer Science'];
+// Example-only events (used solely by "Explore with sample data", always tagged Sample).
+// The real preset adds NO event dates: practicals, admit cards, pre-boards and results are announced separately.
+const SAMPLE_EVENTS = [
+  { type: 'preboard', title: 'Example: school pre-boards begin', date: '2027-01-04' },
+  { type: 'practical', title: 'Example: practical exams', date: '2027-01-15' },
+  { type: 'admit', title: 'Example: admit card release', date: '2027-02-02' },
+  { type: 'result', title: 'Example: result day', date: '2027-05-12' }
 ];
 
 function loadPreset(withSample, only, silent) {
   const tag = withSample ? 'sample' : 'preset';
   const today = todayStr();
-  const want = only ? only.map(x => x.toLowerCase()) : null;
+  const want = (only || (S.profile && S.profile.subjects && S.profile.subjects.length ? S.profile.subjects : CBSE_DEFAULT)).map(x => x.toLowerCase());
   CBSE.forEach(p => {
-    if (want && !want.includes(p.subject.toLowerCase())) return;
+    if (!want.includes(p.subject.toLowerCase())) return;
     if (S.exams.some(e => e.subject.toLowerCase() === p.subject.toLowerCase() && e.date === p.date)) return;
-    const exam = { id: uid(), subject: p.subject, date: p.date, time: '10:30', notes: 'CBSE Class 12 — tentative, check official date sheet', tag };
+    const exam = { id: uid(), subject: p.subject, date: p.date, time: '10:30', notes: CBSE_NOTE, tag };
     S.exams.push(exam);
     let sub = S.subjects.find(s => s.name.toLowerCase() === p.subject.toLowerCase());
     if (!sub) { sub = { id: uid(), name: p.subject, examId: exam.id, tag, chapters: [] }; S.subjects.push(sub); }
@@ -197,9 +208,9 @@ function loadPreset(withSample, only, silent) {
       if (withSample) sub.chapters.forEach(c => { if (c.target < addDays(today, -6)) { c.done = true; c.doneAt = c.target; } });
     }
   });
-  CBSE_EVENTS.forEach(ev => { if (!S.events.some(e => e.title === ev.title)) S.events.push({ id: uid(), ...ev, tag }); });
+  if (withSample) SAMPLE_EVENTS.forEach(ev => { if (!S.events.some(e => e.title === ev.title)) S.events.push({ id: uid(), ...ev, tag }); });
   if (silent) return;
-  save(withSample ? 'Sample data loaded — remove it any time from the sidebar' : 'CBSE Class 12 preset loaded (tentative dates)');
+  save(withSample ? 'Sample data loaded — remove it any time from the sidebar' : 'CBSE Class 12 2027 exams loaded — add your practical/admit card dates in Calendar');
 }
 
 function clearPreset() {
@@ -369,7 +380,7 @@ function cdInner(ms) {
 }
 let lastDay = todayStr();
 setInterval(() => {
-  if (todayStr() !== lastDay) { lastDay = todayStr(); render(); return; }
+  if (todayStr() !== lastDay) { lastDay = todayStr(); render(); notify(); return; }
   $$('[data-cd]').forEach(el => { el.innerHTML = cdInner(+el.dataset.cd); });
 }, 1000);
 
@@ -378,7 +389,8 @@ const emptyStart = () => `<div class="empty"><h3>Start with your exam timetable<
   <p>Load the CBSE Class 12 preset, explore with sample progress, or add your own exams.</p>
   <div class="actions"><button class="btn primary" data-act="preset">Load CBSE Class 12 preset</button>
   <button class="btn" data-act="sample">Explore with sample data</button><button class="btn ghost" data-act="add-exam">+ Add exam myself</button></div></div>`;
-const tagChip = x => x.tag ? `<span class="chip warn" title="Preset date — verify against the official CBSE date sheet">${x.tag === 'sample' ? 'Sample' : 'Tentative'}</span>` : '';
+const tagChip = x => x.tag === 'sample' ? '<span class="chip warn" title="Example data — not a real schedule. Remove via Remove preset / sample data.">Sample</span>'
+  : x.tag ? `<span class="chip" title="${esc(CBSE_NOTE)}">CBSE 2027</span>` : '';
 
 function viewOverview() {
   const now = Date.now(), ex = sortedExams(), next = ex.filter(e => examAt(e) > now - 3 * 3600e3);
@@ -445,7 +457,7 @@ function viewExams() {
   const ex = sortedExams(), now = Date.now();
   return `<div class="head"><div><p class="eyebrow">${plural(ex.length, 'exam')}</p><h1>My Exams</h1><p class="sub">Each exam gets its own live countdown. Adding an exam creates a matching subject.</p></div>
     <div class="actions"><button class="btn" data-act="preset">Load CBSE Class 12 preset</button><button class="btn primary" data-act="add-exam">+ Add exam</button></div></div>
-    ${ex.length ? `<p class="muted small">Preset dates are <span class="chip warn">Tentative</span> — edit them to match the official CBSE date sheet when it is published.</p>
+    ${ex.length ? `<p class="muted small"><span class="chip">CBSE 2027</span> dates come from the CBSE Class 12 date sheet released on 6 Nov 2026 (all papers 10:30 AM). Verify on cbse.gov.in. <span class="chip warn">Sample</span> items are examples only.</p>
     <div class="card rows">${ex.map(e => `<div class="row exam-row ${examAt(e) < now - 3 * 3600e3 ? 'past' : ''}">
       <span class="date-badge">${fmtShort(e.date)}<br><span class="muted">${fmtTime(e.time)}</span></span>
       <div class="grow"><div class="t">${esc(e.subject)} ${tagChip(e)}</div>${e.notes ? `<div class="muted small">${esc(e.notes)}</div>` : ''}</div>
@@ -632,18 +644,18 @@ function viewHome() {
     ${feat('03', 'A plan for today', 'A transparent rule-based planner weighs exam nearness, pending chapters and overdue targets, then rebuilds the moment you tick something off.')}
     ${feat('04', 'Daily targets', 'Measurable goals like “20 Physics problems”, recurring daily goals and a 7-day history, so effort is visible, not guessed.')}
   </section>
-  <section class="lp-social"><div><p class="eyebrow">Coming soon</p><h2>Study with friends, compete on effort</h2>
-    <p class="lp-lede">Friends, private study groups and leaderboards ranked by points from completed work: chapters, finished targets, mock tests. Points come from finished tasks, not from typing numbers into a counter.</p>
-    <p class="muted small">Social features need online accounts, which are not live yet. Until they are, EXAMFLOW scores your own progress on this device.</p></div>
-    <div class="card lp-board"><p class="eyebrow">How points work</p>${[['Complete a chapter', 20], ['Complete a daily task', 10], ['Every 10 problems in a completed task', 10], ['Reach your daily problem goal', 25], ['Complete a mock test', 30]].map(([t, p]) => `<div class="row"><span class="grow">${t}</span><span class="chip acc">+${p}</span></div>`).join('')}</div></section>
+  <section class="lp-social"><div><p class="eyebrow">No black box</p><h2>How today’s plan is decided</h2>
+    <p class="lp-lede">The planner follows simple rules you can check. For each subject it works out how many chapters per day you need before the exam, leaving revision days at the end. Overdue chapters come first, then subjects with nearer exams. Tick a chapter and it recalculates straight away.</p>
+    <p class="muted small">Handles subjects with no chapters, exams that have passed, finished syllabuses and multiple exams on the same day.</p></div>
+    <div class="card lp-board"><p class="eyebrow">Priority order</p>${[['Overdue chapters', 'oldest first'], ['Chapters due today', 'target date = today'], ['Each subject’s daily quota', 'pending ÷ days left'], ['Revision', 'last 2 days before an exam']].map(([t, p], i) => `<div class="row"><span class="feat-n">0${i + 1}</span><span class="grow">${t}</span><span class="muted small">${p}</span></div>`).join('')}</div></section>
   <section class="lp-cta"><h2>Board exams are a timeline. Start planning it.</h2><a class="btn primary lg" href="#onboard">Create your plan</a></section>
   <footer class="lp-foot"><div class="logo" style="font-size:18px">EXAM<span>FLOW</span></div><span class="muted small">Built for NYPO 2026 · Senior Track. Preset exam dates are tentative; always check your board’s official date sheet.</span><a class="link" href="https://github.com/ArchAddict/nypo-2026-project">Source on GitHub</a></footer></div>`;
 }
 
 function viewSignin() {
   return `<div class="landing"><header class="lp-nav"><a class="logo" href="#home" style="text-decoration:none">EXAM<span>FLOW</span></a></header>
-  <div class="card onb"><p class="eyebrow">Sign in</p><h2>Online accounts aren’t live yet</h2>
-  <p class="muted">Cloud sign-in (for friends, groups and leaderboards) is not connected in this version. Everything you create is saved in this browser and works fully offline.</p>
+  <div class="card onb"><p class="eyebrow">Sign in</p><h2>No account needed</h2>
+  <p class="muted">EXAMFLOW is a personal planner. Everything you create is saved in this browser, so there's no password, and it works offline.</p>
   <div class="actions" style="margin-top:18px">${S.profile ? '<a class="btn primary" href="#overview">Continue on this device</a>' : '<a class="btn primary" href="#onboard">Set up on this device</a>'}<a class="btn ghost" href="#home">Back</a></div></div></div>`;
 }
 
@@ -659,26 +671,26 @@ function viewOnboard() {
   let body = '';
   if (o.step === 0) body = `<h2>What should we call you?</h2>
     <div class="field"><label for="o-name">Display name</label><input id="o-name" type="text" maxlength="40" value="${esc(o.name)}" placeholder="e.g. Aanya Sharma"></div>
-    <div class="field"><label for="o-user">Username</label><input id="o-user" type="text" maxlength="20" value="${esc(o.username)}" placeholder="aanya_s"><span class="hint">3–20 letters, numbers or _. This will be your handle when friends go live.</span></div>`;
+`;
   else if (o.step === 1) body = `<h2>Your board and class</h2>
     <div class="field"><label for="o-board">Board</label><select id="o-board">${BOARDS.map(b => `<option ${b === o.board ? 'selected' : ''}>${b}</option>`).join('')}</select></div>
     <div class="grid g2"><div class="field"><label for="o-cls">Class</label><select id="o-cls">${['11', '12'].map(c => `<option ${c === o.cls ? 'selected' : ''}>${c}</option>`).join('')}</select></div>
     <div class="field"><label for="o-year">Exam year</label><select id="o-year">${['2026', '2027', '2028'].map(y => `<option ${y === o.year ? 'selected' : ''}>${y}</option>`).join('')}</select></div></div>`;
   else if (o.step === 2) body = `<h2>Which subjects are you taking?</h2><div class="pick">${SUBJECT_CHOICES.map(s => `<label class="pill ${o.subjects.includes(s) ? 'on' : ''}"><input type="checkbox" data-onb-sub="${esc(s)}" ${o.subjects.includes(s) ? 'checked' : ''}>${esc(s)}</label>`).join('')}</div>
     <div class="field" style="margin-top:14px"><label for="o-custom">Other subjects (comma-separated, optional)</label><input id="o-custom" type="text" maxlength="120" placeholder="e.g. Psychology, Hindi Core"></div>
-    ${o.editing ? '' : `<label class="pref" style="margin-top:6px"><input type="checkbox" id="o-preset" ${o.preset ? 'checked' : ''}> Add tentative CBSE Class 12 exam dates and NCERT chapters for matching subjects</label>`}`;
+    ${o.editing ? '' : `<label class="pref" style="margin-top:6px"><input type="checkbox" id="o-preset" ${o.preset ? 'checked' : ''}> Add CBSE Class 12 2027 exam dates (from the date sheet released 6 Nov 2026) and NCERT chapters for matching subjects</label>`}`;
   else body = `<h2>Daily goal and avatar</h2>
     <div class="field"><label for="o-goal">Daily problem-solving goal</label><input id="o-goal" type="number" min="0" max="300" value="${esc(o.goal)}"><span class="hint">Becomes a recurring daily target. Set 0 to skip.</span></div>
     <div class="field"><label>Avatar (optional)</label><div class="pick">${['', '📘', '⚛️', '🧪', '📐', '🧠', '🚀', '🌱'].map(e => `<button type="button" class="pill ${o.emoji === e ? 'on' : ''}" data-onb-emoji="${e}">${e || initials(o.name) || 'Aa'}</button>`).join('')}</div>
     <div class="pick" style="margin-top:8px">${['#e0793a', '#b5cc5a', '#8fb7c9', '#c9a38f', '#e3b341'].map(c => `<button type="button" class="swatch ${o.color === c ? 'on' : ''}" style="background:${c}" data-onb-color="${c}" aria-label="Colour ${c}"></button>`).join('')}</div></div>
-    <div class="row" style="border:0">${avatarHTML({ name: o.name, emoji: o.emoji, color: o.color }, 44)}<div><div class="t">${esc(o.name || 'You')}</div><div class="muted small">@${esc(o.username || 'username')}</div></div></div>`;
+    <div class="row" style="border:0">${avatarHTML({ name: o.name, emoji: o.emoji, color: o.color }, 44)}<div><div class="t">${esc(o.name || 'You')}</div><div class="muted small">${esc(o.board)} · Class ${esc(o.cls)} · ${esc(o.year)}</div></div></div>`;
   return `<div class="landing"><header class="lp-nav"><a class="logo" href="#home" style="text-decoration:none">EXAM<span>FLOW</span></a>${o.editing ? '<a class="btn ghost" href="#profile">Cancel</a>' : ''}</header>
     <div class="card onb">${dots}${body}<p class="onb-err" id="onb-err"></p>
     <div class="modal-actions">${o.step ? '<button class="btn ghost" data-act="onb-back">Back</button>' : ''}<span class="grow"></span>${o.step >= 2 ? '<button class="btn ghost" data-act="onb-skip">Skip</button>' : ''}<button class="btn primary" data-act="onb-next">${o.step === 3 ? (o.editing ? 'Save profile' : 'Finish setup') : 'Continue'}</button></div></div></div>`;
 }
 function onbCollect() {
   const o = onb, v = id => { const el = $('#' + id); return el ? el.value.trim() : null; };
-  if (o.step === 0) { o.name = v('o-name'); o.username = v('o-user').toLowerCase(); }
+  if (o.step === 0) { o.name = v('o-name'); }
   if (o.step === 1) { o.board = v('o-board'); o.cls = v('o-cls'); o.year = v('o-year'); }
   if (o.step === 2) { const c = (v('o-custom') || '').split(',').map(s => s.trim()).filter(Boolean).slice(0, 8); c.forEach(s => { if (!o.subjects.includes(s)) o.subjects.push(s.slice(0, 40)); }); const pr = $('#o-preset'); if (pr) o.preset = pr.checked; }
   if (o.step === 3) { const g = v('o-goal'); o.goal = clamp(Math.round(+g || 0), 0, 300); }
@@ -688,7 +700,6 @@ function onbNext(skip) {
   const o = onb;
   if (o.step === 0) {
     if (o.name.length < 2) return onbErr('Enter a display name (at least 2 characters).');
-    if (!/^[a-z0-9_]{3,20}$/.test(o.username)) return onbErr('Username must be 3–20 characters: letters, numbers or _.');
   }
   if (o.step < 3) { o.step++; render(); return; }
   finishOnb();
@@ -706,6 +717,29 @@ function finishOnb() {
   onb = null;
   location.hash = '#overview';
   save(first ? `Welcome, ${S.profile.name.split(' ')[0]}! Your plan is ready.` : 'Profile saved');
+}
+
+/* ---------- Browser reminders (opt-in; shown once a day while the app is open) ---------- */
+function reminderCard() {
+  if (!('Notification' in window)) return '<p class="muted small" style="margin:0">This browser does not support notifications. Use the .ics export for calendar reminders instead.</p>';
+  const p = Notification.permission, on = p === 'granted' && S.prefs.reminders;
+  return `<p class="muted small" style="margin-top:0">Once a day, when you open EXAMFLOW, get a notification for exams today or tomorrow, overdue chapters and the size of today’s plan.</p>
+    ${p === 'denied' ? '<p class="small" style="color:var(--bad)">Notifications are blocked for this site. Allow them in your browser’s site settings.</p>'
+      : on ? '<div class="actions"><span class="chip good">On</span><button class="btn sm ghost" data-act="rem-test">Send one now</button><button class="btn sm ghost" data-act="rem-off">Turn off</button></div>'
+      : '<button class="btn sm primary" data-act="rem-on">Enable reminders</button>'}`;
+}
+function reminderText() {
+  const msgs = [];
+  S.exams.forEach(e => { const d = daysUntil(e.date); if (d === 0) msgs.push(`${e.subject} exam today at ${fmtTime(e.time)}`); else if (d === 1) msgs.push(`${e.subject} exam tomorrow at ${fmtTime(e.time)}`); });
+  const od = S.subjects.reduce((n, s) => n + subjectStats(s).overdue, 0); if (od) msgs.push(`${plural(od, 'overdue chapter')}`);
+  const n = buildPlan().filter(x => x.kind === 'chapter').length; if (n) msgs.push(`${plural(n, 'chapter')} in today’s plan`);
+  return msgs.join(' · ') || 'Open EXAMFLOW to see today’s plan.';
+}
+function notify(force) {
+  if (!('Notification' in window) || Notification.permission !== 'granted' || !S.prefs.reminders) return;
+  const t = todayStr(); if (!force && S.prefs.lastReminder === t) return;
+  S.prefs.lastReminder = t; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* ignore */ }
+  try { new Notification('EXAMFLOW — today', { body: reminderText() }); } catch (e) { toast(reminderText()); }
 }
 
 /* ---------- Points (computed from completed work; no counters, no duplicates) ----------
@@ -737,15 +771,14 @@ function viewProfile() {
   const p = S.profile || {}, pts = pointsSummary();
   return `<div class="head"><div><p class="eyebrow">Account &amp; social</p><h1>Profile</h1></div><div class="actions"><button class="btn" data-act="onb-edit">Edit profile</button></div></div>
   <div class="grid g2" style="align-items:start"><section>
-    <div class="card"><div class="row" style="border:0;padding-top:0">${avatarHTML(p, 56)}<div class="grow"><div class="t" style="font-size:20px">${esc(p.name || 'Student')}</div><div class="muted">@${esc(p.username || '—')} · ${esc(p.board || '')} Class ${esc(p.cls || '')} · ${esc(p.year || '')}</div></div></div>
+    <div class="card"><div class="row" style="border:0;padding-top:0">${avatarHTML(p, 56)}<div class="grow"><div class="t" style="font-size:20px">${esc(p.name || 'Student')}</div><div class="muted">${esc(p.board || '')} Class ${esc(p.cls || '')} · ${esc(p.year || '')}</div></div></div>
     <div class="muted small">Subjects: ${esc((p.subjects || []).join(', ') || '—')} · Daily goal: ${esc(p.goal || 0)} problems</div></div>
     <h2 style="margin-top:24px">Your points</h2><div class="grid" style="grid-template-columns:repeat(3,1fr)">${[['Today', pts.day], ['This week', pts.week], ['All time', pts.all]].map(([l, v]) => `<div class="card"><p class="eyebrow">${l}</p><div class="stat-big" style="font-size:38px;margin:0">${v}</div></div>`).join('')}</div>
     <div class="card rows" style="margin-top:14px">${pts.recent.map(x => `<div class="row"><span class="date-badge">${fmtShort(x.day)}</span><span class="grow small">${esc(x.what)}</span><span class="chip acc">+${x.pts}</span></div>`).join('') || '<p class="muted" style="margin:0">Complete a chapter or a daily target to earn points.</p>'}</div>
     <p class="muted small">Points come only from completed work: chapter +20, finished task +10, every 10 problems in a finished task +10, daily goal +25, mock test +30. They are recalculated from your data, so nothing counts twice.</p>
   </section><section>
-    <div class="card"><p class="eyebrow">Friends · Study groups · Leaderboards</p><h2>Not available yet</h2>
-    <p class="muted">These need online accounts so that friends can see each other’s scores. Cloud accounts are not connected in this version, so there are no friends, groups or rankings to show, and we won’t show made-up ones.</p>
-    <p class="muted small">Planned: search by username, friend requests and invite links, private groups with invite codes, and daily, weekly, all-time, friends and group rankings using the points on the left, validated on the server.</p></div>
+    <div class="card"><p class="eyebrow">Reminders</p>${reminderCard()}</div>
+    <div class="card" style="margin-top:14px"><p class="eyebrow">Calendar</p><p class="muted small" style="margin-top:0">Export all exams and important dates as an .ics file for Google Calendar, Apple Calendar or Outlook. Exams include a reminder the day before.</p><button class="btn sm" data-act="ics">Export .ics</button></div>
     <div class="card" style="margin-top:14px"><p class="eyebrow">Your data</p><p class="muted small" style="margin-top:0">Stored only in this browser. Nothing is uploaded.</p><div class="actions"><button class="btn sm ghost" data-act="clear-preset">Remove preset / sample data</button><button class="btn sm ghost danger" data-act="reset">Reset everything</button></div></div>
   </section></div>`;
 }
@@ -769,7 +802,7 @@ function render() {
   catch (err) { console.error(err); $('#view').innerHTML = `<div class="empty"><h3>Something went wrong showing this page</h3><p>Your data is safe. Try another section or reload.</p></div>`; }
   $$('#nav a').forEach(a => a.classList.toggle('on', a.dataset.v === v));
   document.body.classList.toggle('public', PUBLIC.includes(v));
-  const me = $('#me'); if (me) me.innerHTML = S.profile ? `<a href="#profile" class="me">${avatarHTML(S.profile, 30)}<span><b>${esc(S.profile.name)}</b><br><span class="muted">@${esc(S.profile.username || '')}</span></span></a>` : '';
+  const me = $('#me'); if (me) me.innerHTML = S.profile ? `<a href="#profile" class="me">${avatarHTML(S.profile, 30)}<span><b>${esc(S.profile.name)}</b><br><span class="muted">${esc(S.profile.board || '')} · Class ${esc(S.profile.cls || '')}</span></span></a>` : '';
 }
 window.addEventListener('hashchange', () => { render(); window.scrollTo(0, 0); });
 
@@ -793,6 +826,9 @@ document.addEventListener('click', e => {
     case 'ics': exportICS(); break;
     case 'cal-prev': calCursor = new Date(calCursor.getFullYear(), calCursor.getMonth() - 1, 1); render(); break;
     case 'cal-next': calCursor = new Date(calCursor.getFullYear(), calCursor.getMonth() + 1, 1); render(); break;
+    case 'rem-on': Notification.requestPermission().then(p => { if (p === 'granted') { S.prefs.reminders = true; S.prefs.lastReminder = null; save('Reminders on'); notify(true); } else { render(); toast('Permission not granted — reminders stay off'); } }); break;
+    case 'rem-off': S.prefs.reminders = false; save('Reminders off'); break;
+    case 'rem-test': notify(true); break;
     case 'onb-next': onbNext(false); break;
     case 'onb-skip': onbNext(true); break;
     case 'onb-back': onbCollect(); onb.step = Math.max(0, onb.step - 1); render(); break;
@@ -838,3 +874,4 @@ document.addEventListener('change', e => {
 window.addEventListener('storage', e => { if (e.key === KEY) { S = load(); render(); } });
 
 render();
+notify();
