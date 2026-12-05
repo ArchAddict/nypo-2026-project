@@ -9,7 +9,8 @@ const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-3);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const clamp = (n, a, b) => Math.max(a, Math.min(b, n));
-const isDay = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s);
+const isDay = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && (() => { const [y, m, d] = s.split('-').map(Number); const t = new Date(y, m - 1, d); return t.getMonth() === m - 1 && t.getDate() === d; })();
+const isTime = s => typeof s === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(s);
 const dayStr = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const todayStr = () => dayStr(new Date());
 const parseDay = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
@@ -271,6 +272,7 @@ function editExam(id) {
     ],
     onSave: d => {
       if (!isDay(d.date)) { toast('Pick a valid date'); return false; }
+      if (!isTime(d.time)) { toast('Pick a valid time'); return false; }
       if (id) { Object.assign(e, d); save('Exam updated'); return; }
       const exam = { id: uid(), ...d };
       S.exams.push(exam);
@@ -332,10 +334,12 @@ function editEvent(id, presetDate) {
     fields: [
       { name: 'type', label: 'Type', type: 'select', value: e.type || 'custom', options: Object.entries(EVENT_TYPES).map(([value, label]) => ({ value, label })) },
       { name: 'title', label: 'Title', value: e.title, required: true, placeholder: 'e.g. Chemistry practical' },
-      { name: 'date', label: 'Date', type: 'date', value: e.date || presetDate, required: true }
+      { name: 'date', label: 'Date', type: 'date', value: e.date || presetDate, required: true },
+      { name: 'time', label: 'Time (optional)', type: 'time', value: e.time || '' }
     ],
     onSave: d => {
       if (!isDay(d.date)) { toast('Pick a valid date'); return false; }
+      if (d.time && !isTime(d.time)) { toast('Pick a valid time'); return false; }
       if (id) { Object.assign(e, d); save('Date updated'); }
       else { S.events.push({ id: uid(), ...d }); save('Date added'); }
     },
@@ -354,7 +358,8 @@ function exportICS() {
   });
   S.events.forEach(e => {
     const d = e.date.replace(/-/g, '');
-    L.push('BEGIN:VEVENT', `UID:${e.id}@examflow`, `DTSTAMP:${stamp}`, `DTSTART;VALUE=DATE:${d}`, `DTEND;VALUE=DATE:${addDays(e.date, 1).replace(/-/g, '')}`, `SUMMARY:${clean(e.title)}`, `CATEGORIES:${clean(EVENT_TYPES[e.type] || 'Custom')}`, 'END:VEVENT');
+    const when = isTime(e.time) ? [`DTSTART:${d}T${e.time.replace(':', '')}00`, 'DURATION:PT1H'] : [`DTSTART;VALUE=DATE:${d}`, `DTEND;VALUE=DATE:${addDays(e.date, 1).replace(/-/g, '')}`];
+    L.push('BEGIN:VEVENT', `UID:${e.id}@examflow`, `DTSTAMP:${stamp}`, ...when, `SUMMARY:${clean(e.title)}`, `CATEGORIES:${clean(EVENT_TYPES[e.type] || 'Custom')}`, 'END:VEVENT');
   });
   L.push('END:VCALENDAR');
   if (!S.exams.length && !S.events.length) { toast('Nothing to export yet'); return; }
@@ -505,7 +510,7 @@ function viewCalendar() {
     <div class="actions"><button class="btn" data-act="ics">Export .ics</button><button class="btn primary" data-act="add-event">+ Add date</button></div></div>
     <section><div class="cal-head"><button class="btn sm" data-act="cal-prev" aria-label="Previous month">←</button><h2>${calCursor.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })}</h2><button class="btn sm" data-act="cal-next" aria-label="Next month">→</button><button class="btn sm ghost" data-act="cal-today">Today</button></div>
     <div class="cal">${cells}</div></section>
-    <section><h2>Important dates</h2><div class="card rows">${evs.map(e => `<div class="row" style="${daysUntil(e.date) < 0 ? 'opacity:.5' : ''}"><span class="date-badge">${fmtShort(e.date)}</span><div class="grow"><div class="t">${esc(e.title)} ${tagChip(e)}</div><div class="muted small">${EVENT_TYPES[e.type] || 'Custom'} · ${daysUntil(e.date) < 0 ? 'passed' : daysUntil(e.date) === 0 ? 'today' : 'in ' + plural(daysUntil(e.date), 'day')}</div></div>
+    <section><h2>Important dates</h2><div class="card rows">${evs.map(e => `<div class="row" style="${daysUntil(e.date) < 0 ? 'opacity:.5' : ''}"><span class="date-badge">${fmtShort(e.date)}</span><div class="grow"><div class="t">${esc(e.title)} ${tagChip(e)}</div><div class="muted small">${EVENT_TYPES[e.type] || 'Custom'}${isTime(e.time) ? ' · ' + fmtTime(e.time) : ''} · ${daysUntil(e.date) < 0 ? 'passed' : daysUntil(e.date) === 0 ? 'today' : 'in ' + plural(daysUntil(e.date), 'day')}</div></div>
       <button class="icon" data-act="edit-event" data-id="${e.id}" title="Edit">✎</button><button class="icon" data-act="del-event" data-id="${e.id}" title="Delete">✕</button></div>`).join('') || '<p class="muted" style="margin:0">No dates yet. Add practicals, admit card release, pre-boards, result day or anything custom.</p>'}</div></section>`;
 }
 
@@ -783,8 +788,267 @@ function viewProfile() {
   </section></div>`;
 }
 
+/* ---------- Assistant (rule-based commands — NOT AI) ----------
+   Parses a small set of command patterns, answers from the student's real data, and turns change
+   requests into a preview that is applied only after the student confirms. Changes go through the same
+   state + save() used everywhere else, so they persist like any other edit. */
+const AS = { log: [], pending: null, clarify: null, draft: '' };
+const SUGGEST = ['What should I study today?', 'How many days until my next exam?', 'Help me organize my remaining chapters.', 'Create a study plan for tomorrow.'];
+const MON = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+const WD = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+const norm = s => String(s || '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+const STOP = new Set('a an the my me i to on at for by of in as is it its this that please can you could would will be and with move moved reschedule shift postpone push change set mark marked complete completed finish finished done with have has add create schedule put new date day target targets task tasks chapter chapters from up so'.split(' '));
+const ALIAS = { maths: 'mathematics', math: 'mathematics', chem: 'chemistry', phy: 'physics', phys: 'physics', bio: 'biology', cs: 'computer science', computer: 'computer science', english: 'english core', eco: 'economics', bst: 'business studies', accounts: 'accountancy' };
+const sigWords = s => norm(s).split(' ').filter(w => w && !STOP.has(w));
+const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+
+// Extract a date and/or time from free text. Returns { date, time, rest, bad } — bad = a date-like phrase that is invalid.
+function parseWhen(text) {
+  let t = ' ' + text.toLowerCase().replace(/,/g, ' ') + ' ', date = null, time = null, bad = null;
+  const today = todayStr(), take = (re, fn) => { const m = t.match(re); if (m && date === null) { const r = fn(m); if (r === false) bad = m[0].trim(); else date = r; t = t.replace(m[0], ' '); } };
+  const ymd = (y, m, d) => { const s = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`; return isDay(s) ? s : false; };
+  const noYear = (m, d) => { const y = parseDay(today).getFullYear(); const s = ymd(y, m, d); if (!s) return false; return s < today ? ymd(y + 1, m, d) : s; };
+  take(/\b(\d{4})-(\d{1,2})-(\d{1,2})\b/, m => ymd(+m[1], +m[2], +m[3]));
+  take(/\b(?:on |by |to |for )?(?:the )?day after tomorrow\b/, () => addDays(today, 2));
+  take(/\b(?:on |by |to |for )?tomorrow\b/, () => addDays(today, 1));
+  take(/\b(?:on |by |to |for )?today\b/, () => today);
+  take(/\b(?:on |by |to |for )?in (\d{1,3}) days?\b/, m => addDays(today, +m[1]));
+  take(/\b(?:on |by |to |for )?(?:next |this |coming )?(sun|mon|tue|tues|wed|thu|thur|thurs|fri|sat)(?:day|nesday|sday|rsday|urday)?\b/, m => { const want = WD.indexOf(m[1].slice(0, 3)); const cur = parseDay(today).getDay(); return addDays(today, ((want - cur + 7) % 7) || 7); });
+  take(/\b(?:on |by |to |for )?(?:the )?(\d{1,2})(?:st|nd|rd|th)?(?: of)? (jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?(?: (\d{4}))?\b/, m => m[3] ? ymd(+m[3], MON.indexOf(m[2].slice(0, 3)) + 1, +m[1]) : noYear(MON.indexOf(m[2].slice(0, 3)) + 1, +m[1]));
+  take(/\b(?:on |by |to |for )?(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.? (\d{1,2})(?:st|nd|rd|th)?(?: (\d{4}))?\b/, m => m[3] ? ymd(+m[3], MON.indexOf(m[1].slice(0, 3)) + 1, +m[2]) : noYear(MON.indexOf(m[1].slice(0, 3)) + 1, +m[2]));
+  let m = t.match(/\b(?:at )?(\d{1,2})(?::(\d{2}))? ?(am|pm|a\.m\.|p\.m\.)/);
+  if (m) { let h = +m[1]; const mi = +(m[2] || 0); const pm = m[3][0] === 'p'; if (h >= 1 && h <= 12 && mi < 60) { h = h % 12 + (pm ? 12 : 0); time = `${String(h).padStart(2, '0')}:${String(mi).padStart(2, '0')}`; } else bad = m[0].trim(); t = t.replace(m[0], ' '); }
+  else if ((m = t.match(/\bat (\d{1,2}):(\d{2})\b/))) { const s = `${m[1].padStart(2, '0')}:${m[2]}`; if (isTime(s)) time = s; else bad = m[0].trim(); t = t.replace(m[0], ' '); }
+  else if ((m = t.match(/\b(?:at )?noon\b/))) { time = '12:00'; t = t.replace(m[0], ' '); }
+  return { date, time, bad, rest: t.replace(/\s+/g, ' ').trim() };
+}
+
+function findSubject(text) {
+  const words = ' ' + norm(text) + ' ';
+  const byName = S.subjects.filter(s => words.includes(' ' + norm(s.name) + ' ') || words.includes(' ' + norm(s.name).split(' ')[0] + ' '));
+  if (byName.length) return byName.sort((a, b) => b.name.length - a.name.length)[0];
+  for (const [k, v] of Object.entries(ALIAS)) if (words.includes(' ' + k + ' ')) { const s = S.subjects.find(x => norm(x.name) === v); if (s) return s; }
+  return null;
+}
+// Score items by how many of their significant title words appear in the phrase. Returns best matches (ties = ambiguous).
+function matchItems(phrase, items, titleOf) {
+  const pw = new Set(sigWords(phrase)); if (!pw.size) return [];
+  const np = ' ' + norm(phrase) + ' ';
+  const subjWords = new Set([...S.subjects.flatMap(s => norm(s.name).split(' ')), ...Object.keys(ALIAS)]);
+  const core = [...pw].filter(w => !subjWords.has(w)); // phrase words that aren't just a subject name
+  const scored = items.map(it => {
+    const tw = sigWords(titleOf(it)); if (!tw.length) return { it, s: 0, hit: 0 };
+    const tws = new Set(tw), hit = tw.filter(w => pw.has(w)).length;
+    let s = hit / tw.length;
+    if (core.length && core.every(w => tws.has(w))) s = Math.max(s, 0.6 + core.length / 100); // every distinctive word is in the title
+    if (np.includes(' ' + norm(titleOf(it)) + ' ')) s += 1;
+    return { it, s, hit };
+  }).filter(x => x.s >= 0.6 && x.hit > 0);
+  if (!scored.length) return [];
+  const top = Math.max(...scored.map(x => x.s));
+  return scored.filter(x => x.s === top).map(x => x.it);
+}
+const allChapters = () => S.subjects.flatMap(s => s.chapters.map(c => ({ s, c })));
+
+/* Reply helpers */
+const say = (html, extra = {}) => AS.log.push({ who: 'bot', html, ...extra });
+function propose(title, rows, run, opts = {}) {
+  const card = { who: 'action', title, rows, run, status: 'pending', danger: !!opts.danger };
+  AS.log.push(card); AS.pending = card; AS.clarify = null;
+}
+function clarify(question, options, onPick) {
+  AS.clarify = { options, onPick };
+  say(`${question}<ol class="as-opts">${options.map(o => `<li>${esc(o.label)}</li>`).join('')}</ol><span class="muted small">Reply with a number, or rephrase.</span>`);
+}
+function resolvePending(ok) {
+  const p = AS.pending; if (!p || p.status !== 'pending') return;
+  AS.pending = null;
+  if (!ok) { p.status = 'cancelled'; say('Cancelled. Nothing was changed.'); render(); return; }
+  try { const msg = p.run(); p.status = 'done'; say(`<span class="ok">✓ Done.</span> ${esc(msg)}`); }
+  catch (err) { p.status = 'failed'; say(`<span class="err">✗ That change failed:</span> ${esc(err.message)}. Nothing else was modified.`); console.error(err); }
+  render();
+}
+
+/* Intents */
+function answerToday() {
+  const plan = buildPlan();
+  if (!S.exams.length && !S.subjects.length) return say('You have no exams or subjects yet. Add your exams in <a href="#exams">My Exams</a> first.');
+  if (!plan.length) return say(S.subjects.some(s => s.chapters.some(c => !c.done)) ? 'Nothing is scheduled. Your remaining chapters belong to exams that have already passed.' : 'Every chapter is complete. Spend today on revision and past papers.');
+  say(`Today’s plan (${plan.length} × ~1 hour), from your exam dates and chapter targets:<ol class="as-opts">${plan.map(t => `<li>${t.kind === 'revise' ? `<b>Revise ${esc(t.sub.name)}</b>` : `<b>${esc(t.ch.title)}</b> · ${esc(t.sub.name)}`}<br><span class="muted small">${esc(t.reason)}</span></li>`).join('')}</ol><a href="#today">Open Today</a> to tick them off.`);
+}
+function answerTomorrow() {
+  const slots = clamp(Math.round(+S.prefs.dailyHours || 6), 1, 14);
+  const saved = S.prefs.dailyHours; S.prefs.dailyHours = slots * 2;
+  const two = buildPlan(); S.prefs.dailyHours = saved;
+  const todayIds = new Set(buildPlan().map(t => t.ch ? t.ch.id : 'r' + t.sub.id));
+  const next = two.filter(t => !todayIds.has(t.ch ? t.ch.id : 'r' + t.sub.id)).slice(0, slots);
+  if (!next.length) return say('There is nothing left to schedule for tomorrow after today’s plan. You’re in revision mode.');
+  say(`If you finish today’s plan, tomorrow (${fmtDate(addDays(todayStr(), 1))}) would look like this:<ol class="as-opts">${next.map(t => `<li>${t.kind === 'revise' ? `<b>Revise ${esc(t.sub.name)}</b>` : `<b>${esc(t.ch.title)}</b> · ${esc(t.sub.name)}`}</li>`).join('')}</ol><span class="muted small">This is a projection: the real plan is recalculated tomorrow from what you actually complete.</span>`);
+}
+function answerDays(text) {
+  const sub = findSubject(text), up = sortedExams().filter(e => daysUntil(e.date) >= 0);
+  if (!S.exams.length) return say('You haven’t added any exams yet. Add them in <a href="#exams">My Exams</a>.');
+  if (sub) {
+    const e = examOf(sub); if (!e) return say(`${esc(sub.name)} isn’t linked to an exam yet.`);
+    const d = daysUntil(e.date); return say(d < 0 ? `Your ${esc(sub.name)} exam was on ${fmtDate(e.date)}.` : `<b>${plural(d, 'day')}</b> until ${esc(e.subject)} on ${fmtDate(e.date)} at ${fmtTime(e.time)}.`);
+  }
+  if (!up.length) return say('All your exams have passed.');
+  const n = up[0], d = daysUntil(n.date), same = up.filter(e => e.date === n.date).length - 1;
+  say(`Your next exam is <b>${esc(n.subject)}</b> on ${fmtDate(n.date)} at ${fmtTime(n.time)}: <b>${plural(d, 'day')}</b> away${same ? ` (plus ${same} more that day)` : ''}.${up.length > 1 ? `<br><span class="muted small">After that: ${up.slice(1, 4).map(e => `${esc(e.subject)} in ${daysUntil(e.date)}d`).join(' · ')}</span>` : ''}`);
+}
+function answerPending(text) {
+  const sub = findSubject(text);
+  const list = (sub ? [sub] : S.subjects).map(s => ({ s, st: subjectStats(s) })).filter(x => x.st.total);
+  if (!list.length) return say('No chapters are tracked yet. Add them in <a href="#subjects">Subjects</a>.');
+  say(`${sub ? '' : 'Remaining preparation by subject:'}<ul class="as-opts">${list.map(({ s, st }) => `<li><b>${esc(s.name)}</b>: ${st.pending} of ${st.total} chapters left (${st.pct}% done)${st.overdue ? `, <span class="err">${st.overdue} overdue</span>` : ''}${st.need !== null ? ` · ${st.need.toFixed(1)}/day needed` : ''}</li>`).join('')}</ul>${sub ? `Next up: ${esc((sub.chapters.filter(c => !c.done).sort((a, b) => (a.target || '9').localeCompare(b.target || '9'))[0] || {}).title || 'nothing')}` : ''}`);
+}
+function answerTargets() {
+  const l = visible(ensureDay(todayStr()));
+  if (!l.length) return say('No daily targets today. Try “add task 20 physics problems”, or open <a href="#targets">Targets</a> for suggestions.');
+  say(`Today’s targets: <b>${dayPct(l)}%</b> complete.<ul class="as-opts">${l.map(t => `<li>${esc(t.title)} (${t.kind === 'qty' ? `${t.done}/${t.target} ${esc(t.unit)}` : t.done >= t.target ? 'done' : 'not done'})</li>`).join('')}</ul>`);
+}
+function proposeOrganize(text) {
+  const only = findSubject(text);
+  const subs = (only ? [only] : S.subjects).filter(s => examOf(s) && daysUntil(examOf(s).date) >= 0 && s.chapters.some(c => !c.done));
+  if (!subs.length) return say(only ? `${esc(only.name)} has no unfinished chapters with an upcoming exam.` : 'There are no unfinished chapters with an upcoming exam to organize.');
+  const preview = subs.map(s => { const copy = { ...s, chapters: s.chapters.map(c => ({ ...c })) }; autoTargets(copy); const p = copy.chapters.filter(c => !c.done); return { s, first: p[0].target, last: p[p.length - 1].target, n: p.length, od: subjectStats(s).overdue }; });
+  say(`This gives every unfinished chapter a new target date, evenly spaced from today to ${S.prefs.revisionDays} revision day(s) before its exam. Overdue chapters get fresh dates. Confirm below.`);
+  propose(`Spread remaining chapters evenly before each exam`, preview.map(x => [x.s.name, `${x.n} chapters${x.od ? `, ${x.od} overdue` : ''}`, `targets ${fmtShort(x.first)} → ${fmtShort(x.last)}`]),
+    () => { subs.forEach(s => autoTargets(s)); save('Chapter targets rescheduled'); return `New target dates set for ${plural(subs.length, 'subject')}. Your Today plan has been recalculated.`; });
+}
+function proposeDone(text) {
+  const phrase = text.replace(/\b(mark|marked|as|complete|completed|done|finished|i|have|finish|with)\b/gi, ' ');
+  const sub = findSubject(phrase);
+  const pool = allChapters().filter(x => !x.c.done && (!sub || x.s === sub));
+  const hits = matchItems(phrase, pool, x => x.c.title);
+  const go = x => { const st = subjectStats(x.s); propose(`Mark chapter complete`, [['Chapter', x.c.title, '✓ complete'], [x.s.name, `${st.pct}%`, `${Math.round((st.done + 1) / st.total * 100)}%`]], () => { setDone(x.s.id, x.c.id, true); return `“${x.c.title}” is complete. ${x.s.name} is now ${subjectStats(x.s).pct}%.`; }); };
+  if (hits.length === 1) return go(hits[0]);
+  if (hits.length > 1) return clarify('Which chapter did you finish?', hits.slice(0, 6).map(x => ({ label: `${x.c.title} (${x.s.name})`, x })), o => go(o.x));
+  if (allChapters().some(x => x.c.done && matchItems(phrase, [x], y => y.c.title).length)) return say('That chapter is already marked complete.');
+  say(`I couldn’t find an unfinished chapter matching that. Use the chapter’s name, e.g. “mark ${esc((pool[0] && pool[0].c.title) || 'Solutions')} complete”.`);
+}
+function proposeTask(text) {
+  let t = text.replace(/^\s*(please\s+)?(add|create|make|set)\s+(me\s+)?(a\s+|an\s+)?(new\s+)?(daily\s+|study\s+)?(task|target|goal|todo|to-do)s?\s*(to\s+|for\s+|of\s+|:)?\s*/i, '').trim();
+  if (!t || t.length < 3) return say('What should the task be? For example: “add task solve 20 physics problems”.');
+  const sub = findSubject(t);
+  const m = t.match(/(\d{1,4})\s+(?:([a-z]+)\s+)?(problems?|questions?|pages?|chapters?|exercises?|numericals?|mcqs?|sums?|papers?|topics?)\b/i);
+  const isMock = /mock|sample paper|past paper/i.test(t) && !m;
+  const kind = m ? 'qty' : 'check', target = m ? clamp(+m[1], 1, 1000) : 1, unit = m ? m[3].toLowerCase().replace(/s?$/, 's') : '';
+  if (m && +m[1] < 1) return say('The target quantity must be at least 1.');
+  const title = cap(t.replace(/\s+/g, ' ').slice(0, 120));
+  const subject = sub ? sub.name : 'General';
+  propose('Add a daily target for today', [['Task', '—', title], ['Subject', '—', subject], ['Goal', '—', kind === 'qty' ? `${target} ${unit}` : (isMock ? 'done / not done (mock test)' : 'done / not done')]],
+    () => { ensureDay(todayStr()).push(cleanTodo({ id: uid(), title, subject, kind, target, unit, done: 0 })); save('Target added'); return `Added to today’s Daily Targets. Track it in Targets or on Today.`; });
+}
+function proposeEvent(text) {
+  const w = parseWhen(text);
+  if (w.bad) return say(`“${esc(w.bad)}” isn’t a valid date or time. Try e.g. “December 12 at 10 AM”.`);
+  if (!w.date) return say('Which date is it on? For example: “add chemistry practical on December 12 at 10 AM”.');
+  let title = w.rest.replace(/^\s*(please\s+)?(add|schedule|create|put|set)\s+(up\s+)?(an?\s+|my\s+|the\s+)?(new\s+)?(event\s+|important date\s+)?(for\s+|called\s+)?/i, '').replace(/\b(to|in|on|into) (my |the )?calendar\b/i, '').replace(/\b(on|at|for|by)\s*$/i, '').trim();
+  if (title.length < 2) return say('What’s the event called?');
+  const l = title.toLowerCase();
+  const type = /practical|lab/.test(l) ? 'practical' : /admit/.test(l) ? 'admit' : /pre-?board|preboard/.test(l) ? 'preboard' : /result/.test(l) ? 'result' : 'custom';
+  title = cap(title.slice(0, 120));
+  if (daysUntil(w.date) < 0) return say(`${fmtDate(w.date)} is in the past. Did you mean a different date?`);
+  propose('Add an important date', [['Title', '—', title], ['Type', '—', EVENT_TYPES[type]], ['Date', '—', fmtDate(w.date)], ['Time', '—', w.time ? fmtTime(w.time) : 'all day']],
+    () => { S.events.push({ id: uid(), type, title, date: w.date, time: w.time || '' }); save('Date added'); return `“${title}” is on your calendar for ${fmtDate(w.date)}${w.time ? ' at ' + fmtTime(w.time) : ''}.`; });
+}
+function proposeMove(text) {
+  const w = parseWhen(text);
+  if (w.bad) return say(`“${esc(w.bad)}” isn’t a valid date or time.`);
+  if (!w.date && !w.time) return say('To when? For example: “move Solutions to next Monday” or “move pre-boards to January 8”.');
+  const phrase = w.rest;
+  // 1) events
+  const evHits = matchItems(phrase, S.events, e => e.title);
+  const moveEvent = e => {
+    const nd = w.date || e.date, nt = w.time || e.time || '';
+    if (daysUntil(nd) < 0) return say(`${fmtDate(nd)} is in the past.`);
+    propose('Reschedule an important date', [['Event', e.title, ''], ['Date', fmtDate(e.date), fmtDate(nd)], ['Time', e.time ? fmtTime(e.time) : 'all day', nt ? fmtTime(nt) : 'all day']],
+      () => { const live = S.events.find(x => x.id === e.id); if (!live) throw new Error('that event no longer exists'); live.date = nd; live.time = nt; save('Date updated'); return `“${e.title}” moved to ${fmtDate(nd)}${nt ? ' at ' + fmtTime(nt) : ''}.`; });
+  };
+  if (evHits.length === 1) return moveEvent(evHits[0]);
+  if (evHits.length > 1) return clarify('Which event?', evHits.slice(0, 6).map(e => ({ label: `${e.title} (${fmtShort(e.date)})`, e })), o => moveEvent(o.e));
+  // 2) chapters (target dates)
+  if (!w.date) return say('Chapters have target dates, not times. Tell me a date, e.g. “move Solutions to Friday”.');
+  const sub = findSubject(phrase);
+  const pool = allChapters().filter(x => !x.c.done && (!sub || x.s === sub));
+  const moveCh = x => {
+    const ex = examOf(x.s);
+    if (ex && w.date > ex.date) return say(`${fmtDate(w.date)} is after the ${esc(x.s.name)} exam (${fmtDate(ex.date)}). Pick an earlier date.`);
+    if (daysUntil(w.date) < 0) return say(`${fmtDate(w.date)} is in the past.`);
+    propose('Change a chapter’s target date', [['Chapter', `${x.c.title} (${x.s.name})`, ''], ['Target', x.c.target ? fmtDate(x.c.target) : 'none', fmtDate(w.date)]],
+      () => { const c = (S.subjects.find(s => s.id === x.s.id) || { chapters: [] }).chapters.find(c => c.id === x.c.id); if (!c) throw new Error('that chapter no longer exists'); c.target = w.date; save('Target updated'); return `“${c.title}” is now due ${fmtDate(w.date)}. Today’s plan has been recalculated.`; });
+  };
+  const chHits = matchItems(phrase, pool, x => x.c.title);
+  if (chHits.length === 1) return moveCh(chHits[0]);
+  if (chHits.length > 1) return clarify('Which chapter?', chHits.slice(0, 6).map(x => ({ label: `${x.c.title} (${x.s.name})`, x })), o => moveCh(o.x));
+  if (sub) {
+    const opts = sub.chapters.filter(c => !c.done).sort((a, b) => (a.target || '9').localeCompare(b.target || '9')).slice(0, 6).map(c => ({ label: `${c.title}${c.target ? ` (due ${fmtShort(c.target)})` : ''}`, x: { s: sub, c } }));
+    if (!opts.length) return say(`${esc(sub.name)} has no unfinished chapters.`);
+    return clarify(`Which ${esc(sub.name)} chapter should move to ${fmtDate(w.date)}?`, opts, o => moveCh(o.x));
+  }
+  say('I couldn’t find an event or unfinished chapter matching that. Use its name as it appears in Calendar or Subjects.');
+}
+function help() {
+  say(`I’m a rule-based helper. I understand these kinds of requests:<ul class="as-opts">
+    <li>“What should I study today?” · “Create a study plan for tomorrow.”</li>
+    <li>“How many days until my next exam?” · “…until Chemistry?”</li>
+    <li>“What’s pending in Physics?” · “Show my daily targets.”</li>
+    <li>“Add task solve 20 physics problems”</li>
+    <li>“Mark Solutions complete”</li>
+    <li>“Move Electrochemistry to next Friday” · “Help me organize my remaining chapters.”</li>
+    <li>“Add chemistry practical on December 12 at 10 AM” · “Move pre-boards to January 8 at 9 AM”</li></ul>`);
+}
+
+function handleCommand(raw) {
+  const text = raw.trim(); if (!text) return;
+  AS.log.push({ who: 'you', html: esc(text) });
+  const l = text.toLowerCase();
+  try {
+    if (AS.pending) {
+      if (/^(yes|y|confirm|ok|okay|do it|sure)\b/.test(l)) return resolvePending(true);
+      if (/^(no|n|cancel|stop|don'?t)\b/.test(l)) return resolvePending(false);
+      AS.pending.status = 'cancelled'; AS.pending = null; // a new request replaces the unconfirmed one
+    }
+    if (AS.clarify && /^\s*\d{1,2}\s*$/.test(l)) {
+      const c = AS.clarify, o = c.options[+l - 1]; AS.clarify = null;
+      return o ? c.onPick(o) : say('That number isn’t one of the options.');
+    }
+    AS.clarify = null;
+    if (/^\s*(help|\?|what can you do)\s*[?.!]*\s*$/.test(l)) return help();
+    if (/tomorrow/.test(l) && /\b(plan|study|do)\b/.test(l) && !/\b(move|reschedule|shift|postpone|push|add|set|change)\b/.test(l)) return answerTomorrow();
+    if (/\b(organi[sz]e|spread|distribute|rebalance)\b/.test(l)) return proposeOrganize(text);
+    if (/^\s*(please\s+)?(add|create|make|set)\b.*\b(task|target|goal|todo|to-do)s?\b/.test(l) || /^\s*(add|create)\s+\d+\s/.test(l)) return proposeTask(text);
+    if (/\b(mark|completed?|finished|done with)\b/.test(l) && !/\b(what|how)\b/.test(l) && !/\btargets?\b/.test(l)) return proposeDone(text);
+    if (/^\s*(please\s+)?(add|schedule|create|put)\b/.test(l)) return proposeEvent(text);
+    if (/\b(move|reschedule|shift|postpone|push|change|set)\b/.test(l)) return proposeMove(text);
+    if (/\b(what should i (study|do)|today'?s plan|plan for today|study today)\b/.test(l)) return answerToday();
+    if (/\b(how many days|days (left|until|till|to)|when is|next exam|countdown)\b/.test(l)) return answerDays(text);
+    if (/\btargets?\b/.test(l)) return answerTargets();
+    if (/\b(pending|remaining|left|behind|progress|prepared|overdue|chapters?)\b/.test(l)) return answerPending(text);
+    say('I didn’t understand that. I only follow a fixed set of commands. Type <b>help</b> to see them.');
+  } catch (err) { console.error(err); say('<span class="err">Something went wrong handling that request.</span> Nothing was changed.'); }
+  finally { render(); }
+}
+
+function viewAssistant() {
+  const empty = !AS.log.length;
+  const row = r => `<tr><td class="muted">${esc(r[0])}</td><td>${esc(r[1])}</td><td>${r[2] ? '→ ' + esc(r[2]) : ''}</td></tr>`;
+  const item = m => m.who === 'action'
+    ? `<div class="as-card ${m.status}"><p class="eyebrow">${m.status === 'pending' ? 'Proposed change — not applied yet' : m.status === 'done' ? 'Applied' : m.status === 'failed' ? 'Failed' : 'Cancelled'}</p><div class="t">${esc(m.title)}</div>
+        <table class="as-table">${m.rows.map(row).join('')}</table>
+        ${m.status === 'pending' ? '<div class="actions"><button class="btn primary sm" data-act="as-yes">Confirm</button><button class="btn ghost sm" data-act="as-no">Cancel</button></div>' : ''}</div>`
+    : `<div class="as-msg ${m.who}">${m.html}</div>`;
+  return `<div class="head"><div><p class="eyebrow">Rule-based commands · not AI</p><h1>Assistant</h1><p class="sub">Ask about your exams and chapters, or ask for changes. Nothing changes until you press Confirm.</p></div></div>
+  <div class="as-wrap card">
+    <div class="as-log" id="as-log">${empty ? `<div class="as-msg bot">Hi${S.profile ? ' ' + esc(S.profile.name.split(' ')[0]) : ''}. I answer from your EXAMFLOW data and can add targets, move chapter targets, mark chapters complete and manage calendar dates. I follow fixed rules and don’t use AI. Type <b>help</b> for examples.</div>` : AS.log.map(item).join('')}</div>
+    <div class="as-suggest">${SUGGEST.map(s => `<button class="pill" data-act="as-suggest" data-q="${esc(s)}">${esc(s)}</button>`).join('')}</div>
+    <form class="as-form" id="as-form"><input type="text" id="as-input" maxlength="300" autocomplete="off" placeholder="${AS.pending ? 'Confirm or cancel the change above, or type a new request' : 'e.g. Add chemistry practical on December 12 at 10 AM'}" value="${esc(AS.draft)}" aria-label="Message"><button class="btn primary" type="submit">Send</button></form>
+  </div>`;
+}
+
 /* ---------- Router & events ---------- */
-const VIEWS = { overview: viewOverview, today: viewToday, targets: viewTargets, exams: viewExams, subjects: viewSubjects, calendar: viewCalendar, profile: viewProfile, home: viewHome, signin: viewSignin, onboard: viewOnboard };
+const VIEWS = { overview: viewOverview, today: viewToday, targets: viewTargets, exams: viewExams, subjects: viewSubjects, calendar: viewCalendar, assistant: viewAssistant, profile: viewProfile, home: viewHome, signin: viewSignin, onboard: viewOnboard };
 const PUBLIC = ['home', 'signin', 'onboard'];
 function current() {
   const v = location.hash.slice(1);
@@ -802,6 +1066,7 @@ function render() {
   catch (err) { console.error(err); $('#view').innerHTML = `<div class="empty"><h3>Something went wrong showing this page</h3><p>Your data is safe. Try another section or reload.</p></div>`; }
   $$('#nav a').forEach(a => a.classList.toggle('on', a.dataset.v === v));
   document.body.classList.toggle('public', PUBLIC.includes(v));
+  if (v === 'assistant') { const lg = $('#as-log'); if (lg) lg.scrollTop = lg.scrollHeight; const inp = $('#as-input'); if (inp && matchMedia('(min-width: 900px)').matches) inp.focus(); }
   const me = $('#me'); if (me) me.innerHTML = S.profile ? `<a href="#profile" class="me">${avatarHTML(S.profile, 30)}<span><b>${esc(S.profile.name)}</b><br><span class="muted">${esc(S.profile.board || '')} · Class ${esc(S.profile.cls || '')}</span></span></a>` : '';
 }
 window.addEventListener('hashchange', () => { render(); window.scrollTo(0, 0); });
@@ -829,6 +1094,9 @@ document.addEventListener('click', e => {
     case 'rem-on': Notification.requestPermission().then(p => { if (p === 'granted') { S.prefs.reminders = true; S.prefs.lastReminder = null; save('Reminders on'); notify(true); } else { render(); toast('Permission not granted — reminders stay off'); } }); break;
     case 'rem-off': S.prefs.reminders = false; save('Reminders off'); break;
     case 'rem-test': notify(true); break;
+    case 'as-yes': resolvePending(true); break;
+    case 'as-no': resolvePending(false); break;
+    case 'as-suggest': AS.draft = ''; handleCommand(b.dataset.q); break;
     case 'onb-next': onbNext(false); break;
     case 'onb-skip': onbNext(true); break;
     case 'onb-back': onbCollect(); onb.step = Math.max(0, onb.step - 1); render(); break;
@@ -859,6 +1127,12 @@ document.addEventListener('change', e => {
   else if (t.id === 'pref-buf') { S.prefs.revisionDays = clamp(Math.round(+t.value || 0), 0, 7); save('Plan updated'); }
 });
 function resetAll() { if (confirm('Delete ALL exams, subjects, chapters and dates from this browser? This cannot be undone.')) { S = blank(); save('Everything reset'); } }
+document.addEventListener('submit', e => {
+  if (e.target.id !== 'as-form') return;
+  e.preventDefault();
+  const v = $('#as-input').value; AS.draft = ''; handleCommand(v);
+});
+document.addEventListener('input', e => { if (e.target.id === 'as-input') AS.draft = e.target.value; });
 $('#btn-clear-preset').onclick = clearPreset;
 $('#btn-reset').onclick = resetAll;
 document.addEventListener('click', e => {
